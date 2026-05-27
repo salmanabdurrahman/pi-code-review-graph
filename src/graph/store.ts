@@ -61,6 +61,8 @@ export class GraphStore {
   private readonly selectFileRecordStatement;
   private readonly selectDependentsStatement;
   private readonly searchNodesStatement;
+  private readonly searchNodesFtsStatement?: ReturnType<SqliteAdapter["prepare"]>;
+  private readonly rebuildFtsStatement?: ReturnType<SqliteAdapter["prepare"]>;
   private readonly statsStatement;
   private readonly upsertMetadataStatement;
   private readonly selectMetadataStatement;
@@ -149,6 +151,25 @@ export class GraphStore {
         qualified_name ASC
       LIMIT ?
     `);
+    try {
+      this.searchNodesFtsStatement = database.prepare(`
+        SELECT n.kind, n.name, n.qualified_name AS qualifiedName, n.file_path AS filePath,
+          n.line_start AS lineStart, n.line_end AS lineEnd, n.language, n.parent_name AS parentName,
+          n.params, n.return_type AS returnType, n.is_test AS isTest, n.file_hash AS fileHash,
+          n.extra AS extraJson, n.updated_at AS updatedAt
+        FROM nodes_fts f
+        JOIN nodes n ON n.id = f.rowid
+        WHERE nodes_fts MATCH ?
+        ORDER BY rank, n.qualified_name ASC
+        LIMIT ?
+      `);
+      this.rebuildFtsStatement = database.prepare(
+        "INSERT INTO nodes_fts(nodes_fts) VALUES('rebuild')",
+      );
+    } catch {
+      this.searchNodesFtsStatement = undefined;
+      this.rebuildFtsStatement = undefined;
+    }
     this.statsStatement = database.prepare(`
       SELECT
         (SELECT COUNT(*) FROM nodes) AS nodeCount,
@@ -255,9 +276,24 @@ export class GraphStore {
       .map((row) => row.filePath);
   }
 
-  /** Search nodes by symbol name, qualified name, or file path. */
+  /** Search nodes by symbol name, qualified name, file path, params, or return type. */
   public searchNodes(query: string, limit: number): GraphNodeRecord[] {
     const safeLimit = Math.max(1, Math.min(100, Math.floor(limit)));
+    if (this.searchNodesFtsStatement && this.getMetadata("fts5_available") === "true") {
+      try {
+        const ftsQuery = toFtsQuery(query);
+        if (ftsQuery) {
+          const rows = this.searchNodesFtsStatement.all([
+            ftsQuery,
+            safeLimit,
+          ]) as unknown as GraphNodeRecord[];
+          return rows.map((row) => ({ ...row, isTest: Boolean(row.isTest) }));
+        }
+      } catch {
+        // Fall through to LIKE search when FTS syntax or runtime support fails.
+      }
+    }
+
     const contains = `%${query}%`;
     const prefix = `${query}%`;
     return (
@@ -270,6 +306,12 @@ export class GraphStore {
         safeLimit,
       ]) as unknown as GraphNodeRecord[]
     ).map((row) => ({ ...row, isTest: Boolean(row.isTest) }));
+  }
+
+  /** Rebuild FTS index from current nodes table after mismatch or repair request. */
+  public rebuildSearchIndex(): void {
+    if (!this.rebuildFtsStatement || this.getMetadata("fts5_available") !== "true") return;
+    this.rebuildFtsStatement.run();
   }
 
   /** Persist small metadata key-value pair. */
@@ -298,4 +340,14 @@ export class GraphStore {
       lastUpdatedAt: row.lastUpdatedAt === null ? null : Number(row.lastUpdatedAt),
     };
   }
+}
+
+function toFtsQuery(query: string): string | undefined {
+  const terms = query
+    .split(/[^\p{L}\p{N}_./:-]+/u)
+    .map((term) => term.trim())
+    .filter(Boolean)
+    .slice(0, 8);
+  if (terms.length === 0) return undefined;
+  return terms.map((term) => `"${term.replaceAll('"', '""')}"*`).join(" AND ");
 }

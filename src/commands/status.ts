@@ -89,6 +89,25 @@ export function registerRepoCommands(pi: {
     },
   });
 
+  pi.registerCommand("crg-search-rebuild", {
+    description: "Rebuild code review graph FTS search index from stored graph nodes.",
+    handler: async (_args, ctx) => {
+      const identity = await identifyRepo(ctx.cwd);
+      const adapter = await openSqliteAdapter(getDatabasePath(identity.repoRoot));
+      try {
+        initializeGraphSchema(adapter);
+        const store = new GraphStore(adapter);
+        store.rebuildSearchIndex();
+        ctx.ui.notify(
+          `CRG search index rebuilt. fts5Available: ${store.getMetadata("fts5_available") === "true"}`,
+          "success",
+        );
+      } finally {
+        adapter.close();
+      }
+    },
+  });
+
   pi.registerCommand("crg-status", {
     description: "Show code review graph status for current repo.",
     handler: async (_args, ctx) => {
@@ -102,6 +121,7 @@ export function registerRepoCommands(pi: {
             stats: { nodeCount: 0, edgeCount: 0, lastUpdatedAt: null },
             freshness: undefined,
             indexing: undefined,
+            fts5Available: false,
           };
       const statusLabel =
         loadedConfig.exists && loadedConfig.config.enabled
@@ -124,6 +144,7 @@ export function registerRepoCommands(pi: {
           `stale: ${details.freshness?.stale ?? false}`,
           `staleReasons: ${details.freshness?.reasons.join(", ") || "none"}`,
           `indexing: ${details.indexing ? `${details.indexing.status} pid=${details.indexing.pid} mode=${details.indexing.mode}` : "none"}`,
+          `fts5Available: ${details.fts5Available}`,
         ].join("\n"),
         "info",
       );
@@ -150,6 +171,7 @@ async function readGraphDetails(
   stats: { nodeCount: number; edgeCount: number; lastUpdatedAt: number | null };
   freshness: GraphFreshnessState;
   indexing: ReturnType<typeof readIndexingSession>;
+  fts5Available: boolean;
 }> {
   const adapter = await openSqliteAdapter(dbPath);
   try {
@@ -159,6 +181,7 @@ async function readGraphDetails(
       stats: store.getStats(),
       freshness: computeFreshnessState(repoRoot, config, store),
       indexing: readIndexingSession(store),
+      fts5Available: store.getMetadata("fts5_available") === "true",
     };
   } finally {
     adapter.close();

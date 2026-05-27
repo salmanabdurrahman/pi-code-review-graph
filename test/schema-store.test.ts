@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { initializeGraphSchema } from "../src/graph/schema";
+import { initializeGraphSchema, isFts5Available } from "../src/graph/schema";
 import { GraphStore } from "../src/graph/store";
 import { openSqliteAdapter } from "../src/sqlite/adapter";
 
@@ -22,6 +22,48 @@ test("schema initialization is idempotent", async () => {
       .prepare("SELECT COUNT(*) AS count FROM migrations")
       .get<{ count: number }>();
     expect(migrations?.count).toBe(1);
+  } finally {
+    adapter.close();
+    await rm(join(dbPath, ".."), { recursive: true, force: true });
+  }
+});
+
+test("GraphStore uses FTS5 search index when runtime supports it", async () => {
+  const dbPath = await makeDbPath("crg-fts-");
+  const adapter = await openSqliteAdapter(dbPath);
+
+  try {
+    initializeGraphSchema(adapter);
+    const store = new GraphStore(adapter);
+    const now = Date.now();
+    store.storeFileBatch(
+      "src/search.ts",
+      [
+        {
+          kind: "Function",
+          name: "findReviewGraphSymbol",
+          qualifiedName: "src/search.ts::findReviewGraphSymbol",
+          filePath: "src/search.ts",
+          lineStart: 1,
+          lineEnd: 3,
+          language: "ts",
+          parentName: null,
+          params: "[query: string]",
+          returnType: "SearchResult[]",
+          isTest: false,
+          fileHash: "hash-search",
+          extraJson: "{}",
+          updatedAt: now,
+        },
+      ],
+      [],
+    );
+
+    const results = store.searchNodes("findReview", 10);
+    expect(results.map((node) => node.qualifiedName)).toContain(
+      "src/search.ts::findReviewGraphSymbol",
+    );
+    expect(store.getMetadata("fts5_available")).toBe(String(isFts5Available(adapter)));
   } finally {
     adapter.close();
     await rm(join(dbPath, ".."), { recursive: true, force: true });

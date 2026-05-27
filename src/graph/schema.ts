@@ -5,7 +5,7 @@
 import type { SqliteAdapter } from "../sqlite/adapter";
 
 /** Current schema version for graph storage. */
-export const GRAPH_SCHEMA_VERSION = 1;
+export const GRAPH_SCHEMA_VERSION = 2;
 
 const CREATE_MIGRATIONS_TABLE_SQL = `
 CREATE TABLE IF NOT EXISTS migrations (
@@ -100,6 +100,68 @@ export function initializeGraphSchema(database: SqliteAdapter): void {
         .run(["schema_version", String(migration.version)]);
     });
   }
+
+  initializeFts5Schema(database);
+}
+
+/** Return true when current SQLite build can create FTS5 virtual tables. */
+export function isFts5Available(database: SqliteAdapter): boolean {
+  try {
+    database.exec("CREATE VIRTUAL TABLE IF NOT EXISTS temp.crg_fts5_probe USING fts5(value);");
+    database.exec("DROP TABLE IF EXISTS temp.crg_fts5_probe;");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function initializeFts5Schema(database: SqliteAdapter): void {
+  const metadata = database.prepare(
+    "INSERT INTO metadata (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+  );
+  if (!isFts5Available(database)) {
+    metadata.run(["fts5_available", "false"]);
+    return;
+  }
+
+  database.transaction(() => {
+    database.exec(`
+      CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts USING fts5(
+        name,
+        qualified_name,
+        file_path,
+        params,
+        return_type,
+        content='nodes',
+        content_rowid='id',
+        tokenize = "unicode61 tokenchars '_./:-'",
+        prefix='2 3'
+      );
+    `);
+    database.exec(`
+      CREATE TRIGGER IF NOT EXISTS nodes_fts_ai AFTER INSERT ON nodes BEGIN
+        INSERT INTO nodes_fts(rowid, name, qualified_name, file_path, params, return_type)
+        VALUES (new.id, new.name, new.qualified_name, new.file_path, new.params, new.return_type);
+      END;
+    `);
+    database.exec(`
+      CREATE TRIGGER IF NOT EXISTS nodes_fts_ad AFTER DELETE ON nodes BEGIN
+        INSERT INTO nodes_fts(nodes_fts, rowid, name, qualified_name, file_path, params, return_type)
+        VALUES('delete', old.id, old.name, old.qualified_name, old.file_path, old.params, old.return_type);
+      END;
+    `);
+    database.exec(`
+      CREATE TRIGGER IF NOT EXISTS nodes_fts_au AFTER UPDATE ON nodes BEGIN
+        INSERT INTO nodes_fts(nodes_fts, rowid, name, qualified_name, file_path, params, return_type)
+        VALUES('delete', old.id, old.name, old.qualified_name, old.file_path, old.params, old.return_type);
+        INSERT INTO nodes_fts(rowid, name, qualified_name, file_path, params, return_type)
+        VALUES (new.id, new.name, new.qualified_name, new.file_path, new.params, new.return_type);
+      END;
+    `);
+    database.exec("INSERT INTO nodes_fts(nodes_fts) VALUES('rebuild');");
+    metadata.run(["fts5_available", "true"]);
+    metadata.run(["schema_version", String(GRAPH_SCHEMA_VERSION)]);
+  });
 }
 
 function enablePragmas(database: SqliteAdapter): void {
