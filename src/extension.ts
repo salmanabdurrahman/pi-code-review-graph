@@ -1,16 +1,17 @@
 /**
- * Phase 1 extension bootstrap.
+ * Pi extension bootstrap.
  *
  * Current behavior:
  * - exposes `/crg-enable`, `/crg-disable`, `/crg-status`
  * - sets footer status on session start
  * - keeps repo config and SQLite storage local to repo
  */
+
 import { registerGraphBuildCommands } from "./commands/build";
 import { captureReviewOutput, registerReviewCommands } from "./commands/review";
 import { registerRepoCommands } from "./commands/status";
 
-/** Minimal Pi extension contract required by current phase implementation. */
+/** Minimal Pi extension contract required by current implementation. */
 interface ExtensionAPI {
   registerCommand(
     name: string,
@@ -31,7 +32,7 @@ interface StatusUI {
   setStatus?(key: string, value: string): void;
 }
 
-/** Register phase 1 Pi extension skeleton. */
+/** Register Pi extension commands and lifecycle hooks. */
 export default async function codeReviewGraphExtension(pi: ExtensionAPI): Promise<void> {
   registerRepoCommands(pi);
   registerGraphBuildCommands(pi);

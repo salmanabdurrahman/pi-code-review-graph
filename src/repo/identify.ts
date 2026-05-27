@@ -1,7 +1,7 @@
 /**
  * Repository identity helpers for graph storage and config resolution.
  *
- * Phase 1 needs stable repo detection that works in git repos and plain
+ * Repo detection needs stable repo detection that works in git repos and plain
  * directories. Repo keys are derived from normalized location plus remote when
  * available so local storage remains stable across sessions.
  */

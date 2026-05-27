@@ -1,4 +1,5 @@
 /** Node runtime SQLite adapter backed by `node:sqlite`. */
+
 import type { SqliteAdapter, SqlParams, SqlStatement } from "./adapter";
 
 type NodeDatabaseSync = {

@@ -1,7 +1,7 @@
 /**
  * File collection and filtering for graph indexing.
  *
- * Phase 2 only indexes supported TS/JS source files, skips oversized files,
+ * Current indexer only indexes supported TS/JS source files, skips oversized files,
  * and avoids obvious secret material by default.
  */
 

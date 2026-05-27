@@ -1,4 +1,4 @@
-/** Tests for phase 3 diff, impact, risk, and review context workflow. */
+/** Tests for review workflow diff, impact, risk, and review context workflow. */
 
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
@@ -89,7 +89,7 @@ test("risk scoring ranks sensitive untested node above low-risk test node", asyn
 });
 
 test("review context stays bounded and prompt contains JSON contract", async () => {
-  const repoRoot = await mkdtemp(join(tmpdir(), "crg-phase3-"));
+  const repoRoot = await mkdtemp(join(tmpdir(), "crg-review-"));
   await $`git init`.cwd(repoRoot).quiet();
   await mkdir(join(repoRoot, "src"), { recursive: true });
   await writeFile(join(repoRoot, "src/auth.ts"), "export function login() {\n  return true;\n}\n");

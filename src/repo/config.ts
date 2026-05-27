@@ -5,6 +5,7 @@
  * validates shape, and keeps extension behavior deterministic even when users
  * provide partial config.
  */
+
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { RepoIdentity } from "./identify";

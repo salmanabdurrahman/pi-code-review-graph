@@ -1,4 +1,5 @@
-/** Status and repo lifecycle commands for phase 1. */
+/** Status and repo lifecycle commands. */
+
 import { access, mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { initializeGraphSchema } from "../graph/schema";
@@ -17,7 +18,7 @@ export interface CrgCommandContext {
   };
 }
 
-/** Register phase 1 CRG repo commands. */
+/** Register CRG repo commands. */
 export function registerRepoCommands(pi: {
   registerCommand(
     name: string,

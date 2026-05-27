@@ -1,4 +1,4 @@
-/** Build and incremental update commands for phase 2 graph indexing. */
+/** Build and incremental update commands for graph indexing. */
 
 import { createHash } from "node:crypto";
 import { access, readFile } from "node:fs/promises";
@@ -20,7 +20,7 @@ const MAX_DEPENDENT_REPARSE_FILES = 100;
 const UPDATE_DEBOUNCE_MS = 150;
 const pendingIncrementalUpdates = new Map<string, Promise<BuildGraphResult>>();
 
-/** Register phase 2 build and update commands. */
+/** Register build and update commands. */
 export function registerGraphBuildCommands(pi: {
   registerCommand(
     name: string,

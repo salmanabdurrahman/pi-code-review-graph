@@ -13,7 +13,7 @@ type MockUI = {
   setStatus?(key: string, value: string): void;
 };
 
-test("extension registers phase 1 commands", async () => {
+test("extension registers repo commands", async () => {
   const commands = new Map<
     string,
     { description: string; handler(args: string, ctx: { cwd: string; ui: MockUI }): Promise<void> }

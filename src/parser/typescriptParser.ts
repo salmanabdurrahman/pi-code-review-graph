@@ -4,6 +4,7 @@
  * Uses TypeScript Compiler API for stable TS/JS AST extraction without adding
  * heavy parser dependencies in MVP.
  */
+
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import ts from "typescript";

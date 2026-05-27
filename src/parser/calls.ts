@@ -1,4 +1,5 @@
 /** Call/reference extraction for TypeScript parser. */
+
 import ts from "typescript";
 import type { ImportedBinding, ParserEdgeDraft } from "./imports";
 

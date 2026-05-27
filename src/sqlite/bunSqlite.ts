@@ -1,4 +1,5 @@
 /** Bun runtime SQLite adapter backed by `bun:sqlite`. */
+
 import { Database } from "bun:sqlite";
 import type { SqliteAdapter, SqlParams, SqlStatement } from "./adapter";
 

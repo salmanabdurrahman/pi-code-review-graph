@@ -1,9 +1,10 @@
 /**
  * Typed graph repository over raw SQLite adapter.
  */
+
 import type { SqliteAdapter } from "../sqlite/adapter";
 
-/** Stored graph node shape for phase 1 repository layer. */
+/** Stored graph node shape for repository layer. */
 export interface GraphNodeRecord {
   kind: string;
   name: string;
@@ -21,7 +22,7 @@ export interface GraphNodeRecord {
   updatedAt: number;
 }
 
-/** Stored graph edge shape for phase 1 repository layer. */
+/** Stored graph edge shape for repository layer. */
 export interface GraphEdgeRecord {
   kind: string;
   sourceQualified: string;

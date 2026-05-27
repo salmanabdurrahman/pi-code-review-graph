@@ -1,9 +1,10 @@
 /**
  * SQLite schema and migration bootstrap for graph storage.
  */
+
 import type { SqliteAdapter } from "../sqlite/adapter";
 
-/** Current schema version for phase 1 graph storage. */
+/** Current schema version for graph storage. */
 export const GRAPH_SCHEMA_VERSION = 1;
 
 const CREATE_MIGRATIONS_TABLE_SQL = `

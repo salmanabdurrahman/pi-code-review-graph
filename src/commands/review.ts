@@ -1,4 +1,4 @@
-/** Impact and review workflow commands for phase 3. */
+/** Impact and review workflow commands. */
 
 import { access } from "node:fs/promises";
 import { buildReviewContext, buildReviewPrompt } from "../context/reviewContext";
@@ -22,7 +22,7 @@ interface ReviewCommandContext extends CrgCommandContext {
   };
 }
 
-/** Register phase 3 impact/review commands. */
+/** Register impact and review commands. */
 export function registerReviewCommands(pi: {
   registerCommand(
     name: string,
