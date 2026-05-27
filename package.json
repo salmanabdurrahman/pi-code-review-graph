@@ -41,7 +41,8 @@
     "smoke:node-sqlite": "node scripts/smoke-node-sqlite.mjs",
     "benchmark": "bun scripts/benchmark.ts",
     "build": "bun scripts/build-package.ts",
-    "pack:dry-run": "bun run build && npm pack --dry-run --ignore-scripts"
+    "pack:dry-run": "bun run build && npm pack --dry-run --ignore-scripts",
+    "prepublish:audit": "bun scripts/audit-npm-package.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.4.15",

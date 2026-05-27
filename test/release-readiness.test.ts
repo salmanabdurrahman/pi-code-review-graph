@@ -34,6 +34,27 @@ test("publish workflow uses npm trusted publishing prerequisites", () => {
   expect(workflow).toContain("npm publish");
 });
 
+test("npm package readiness guard enforces package contents and dependency split", () => {
+  const packageJson = JSON.parse(readText("package.json")) as {
+    scripts: Record<string, string>;
+    dependencies?: Record<string, string>;
+    devDependencies?: Record<string, string>;
+    peerDependencies?: Record<string, string>;
+  };
+  const auditScript = readText("scripts/audit-npm-package.ts");
+
+  expect(packageJson.scripts["prepublish:audit"]).toBe("bun scripts/audit-npm-package.ts");
+  expect(packageJson.dependencies).toHaveProperty("web-tree-sitter");
+  expect(packageJson.devDependencies).toHaveProperty("tree-sitter-rust");
+  expect(packageJson.dependencies).not.toHaveProperty("tree-sitter-rust");
+  expect(packageJson.peerDependencies).toHaveProperty("@earendil-works/pi-coding-agent");
+  expect(packageJson.peerDependencies).toHaveProperty("@earendil-works/pi-tui");
+  expect(packageJson.peerDependencies).toHaveProperty("typebox");
+  expect(auditScript).toContain("npm pack --dry-run --ignore-scripts --json");
+  expect(auditScript).toContain("dist/src/parser/assets/tree-sitter-rust.wasm");
+  expect(auditScript).toContain("Forbidden file in npm pack dry-run");
+});
+
 test("package build output excludes non-runtime project artifacts", async () => {
   await import(`../scripts/build-package.ts?release-readiness=${Date.now()}`);
 
@@ -110,6 +131,8 @@ test("public docs cover usage, privacy, language support, and release safety", (
   expect(readme).toContain("docs/privacy-security.md");
   expect(readme).toContain("docs/language-support.md");
   expect(release).toContain("https://docs.npmjs.com/trusted-publishers/");
+  expect(release).toContain("bun run prepublish:audit");
+  expect(release).toContain("web-tree-sitter");
   expect(release).toContain("https://bun.com/docs/guides/runtime/cicd");
   expect(privacy).toContain("does not send telemetry");
   expect(languages).toContain(".tsx");
