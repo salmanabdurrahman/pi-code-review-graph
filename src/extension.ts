@@ -7,6 +7,7 @@
  * - keeps repo config and SQLite storage local to repo
  */
 import { registerGraphBuildCommands } from "./commands/build";
+import { captureReviewOutput, registerReviewCommands } from "./commands/review";
 import { registerRepoCommands } from "./commands/status";
 
 /** Minimal Pi extension contract required by current phase implementation. */
@@ -34,6 +35,18 @@ interface StatusUI {
 export default async function codeReviewGraphExtension(pi: ExtensionAPI): Promise<void> {
   registerRepoCommands(pi);
   registerGraphBuildCommands(pi);
+  registerReviewCommands(pi);
+
+  pi.on?.("assistant_message", async (event) => {
+    const message =
+      typeof event === "string"
+        ? event
+        : ((event as { message?: string; content?: string })?.message ??
+          (event as { content?: string })?.content);
+    if (typeof message === "string" && message.includes("pi-code-review-graph-json")) {
+      captureReviewOutput(message);
+    }
+  });
 
   pi.on?.("session_start", async (_event, ctx) => {
     ctx.ui.setStatus?.("crg", "crg: ready");

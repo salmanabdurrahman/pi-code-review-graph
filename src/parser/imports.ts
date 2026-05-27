@@ -193,6 +193,7 @@ export async function extractImportsAndExports(args: {
     if (
       ts.isCallExpression(node) &&
       node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments[0] !== undefined &&
       ts.isStringLiteralLike(node.arguments[0])
     ) {
       const specifier = node.arguments[0].text;

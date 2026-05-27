@@ -1,0 +1,138 @@
+/** Impact and review workflow commands for phase 3. */
+
+import { access } from "node:fs/promises";
+import { buildReviewContext, buildReviewPrompt } from "../context/reviewContext";
+import { initializeGraphSchema } from "../graph/schema";
+import { GraphStore } from "../graph/store";
+import { loadRepoConfig } from "../repo/config";
+import { identifyRepo } from "../repo/identify";
+import { openSqliteAdapter } from "../sqlite/adapter";
+import type { CrgCommandContext } from "./status";
+import { getDatabasePath } from "./status";
+
+const JSON_START = "<!-- pi-code-review-graph-json -->";
+const JSON_END = "<!-- /pi-code-review-graph-json -->";
+let latestReviewMarkdown: string | undefined;
+let latestReviewJson: unknown;
+
+interface ReviewCommandContext extends CrgCommandContext {
+  pi?: {
+    sendUserMessage?(message: string): void | Promise<void>;
+    openEditor?(title: string, content: string): void | Promise<void>;
+  };
+}
+
+/** Register phase 3 impact/review commands. */
+export function registerReviewCommands(pi: {
+  registerCommand(
+    name: string,
+    command: {
+      description: string;
+      handler(args: string, ctx: ReviewCommandContext): Promise<void>;
+    },
+  ): void;
+}): void {
+  pi.registerCommand("crg-impact", {
+    description: "Show graph impact radius for changed or provided paths.",
+    handler: async (args, ctx) => {
+      const result = await withStore(ctx, async ({ repoRoot, config, store }) =>
+        buildReviewContext({ repoRoot, config, store, focusPaths: parseArgs(args) }),
+      );
+      ctx.ui.notify(result.text, "info");
+    },
+  });
+
+  pi.registerCommand("crg-review", {
+    description: "Queue graph-aware code review prompt for current changes.",
+    handler: async (args, ctx) => {
+      const focusPaths = parseArgs(args);
+      const result = await withStore(ctx, async ({ repoRoot, config, store }) =>
+        buildReviewContext({ repoRoot, config, store, focusPaths }),
+      );
+      const prompt = buildReviewPrompt(result, args.trim());
+      latestReviewMarkdown = prompt;
+      await ctx.pi?.sendUserMessage?.(prompt);
+      ctx.ui.notify(
+        "CRG review prompt queued. Assistant response should include JSON markers.",
+        "success",
+      );
+    },
+  });
+
+  pi.registerCommand("crg-review-panel", {
+    description: "Open latest graph-aware review report.",
+    handler: async (_args, ctx) => {
+      const content = latestReviewMarkdown ?? "No latest CRG review. Run /crg-review first.";
+      await ctx.pi?.openEditor?.("pi-code-review-graph review", renderPanel(content));
+      ctx.ui.notify(renderPanel(content), "info");
+    },
+  });
+}
+
+/** Parse assistant text for review JSON markers and store latest report. */
+export function captureReviewOutput(message: string): void {
+  latestReviewMarkdown = message;
+  const start = message.indexOf(JSON_START);
+  const end = message.indexOf(JSON_END);
+  if (start < 0 || end <= start) {
+    latestReviewJson = undefined;
+    return;
+  }
+  const raw = message.slice(start + JSON_START.length, end).trim();
+  latestReviewJson = JSON.parse(raw);
+}
+
+async function withStore<T>(
+  ctx: CrgCommandContext,
+  handler: (args: {
+    repoRoot: string;
+    config: Awaited<ReturnType<typeof loadRepoConfig>>["config"];
+    store: GraphStore;
+  }) => Promise<T>,
+): Promise<T> {
+  const identity = await identifyRepo(ctx.cwd);
+  const loadedConfig = await loadRepoConfig(identity.repoRoot);
+  if (!loadedConfig.config.enabled) {
+    throw new Error("CRG disabled for this repo. Run /crg-enable first.");
+  }
+  const dbPath = getDatabasePath(identity.repoRoot);
+  await access(dbPath).catch(() => {
+    throw new Error("CRG DB missing. Run /crg-enable and /crg-build first.");
+  });
+  const adapter = await openSqliteAdapter(dbPath);
+  try {
+    initializeGraphSchema(adapter);
+    return await handler({
+      repoRoot: identity.repoRoot,
+      config: loadedConfig.config,
+      store: new GraphStore(adapter),
+    });
+  } finally {
+    adapter.close();
+  }
+}
+
+function parseArgs(args: string): string[] {
+  return args
+    .split(/\s+/u)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .filter((part) => !part.startsWith("-"));
+}
+
+function renderPanel(content: string): string {
+  const findings = Array.isArray(
+    (latestReviewJson as { findings?: unknown[] } | undefined)?.findings,
+  )
+    ? (latestReviewJson as { findings: unknown[] }).findings.length
+    : "unknown";
+  const readiness =
+    (latestReviewJson as { readinessScore?: unknown } | undefined)?.readinessScore ?? "unknown";
+  return [
+    `# CRG review panel`,
+    `findings: ${findings}`,
+    `readinessScore: ${readiness}`,
+    "",
+    content,
+  ].join("\n");
+}

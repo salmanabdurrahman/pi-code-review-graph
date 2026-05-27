@@ -1,0 +1,170 @@
+/** Tests for phase 3 diff, impact, risk, and review context workflow. */
+
+import { expect, test } from "bun:test";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { $ } from "bun";
+import { buildReviewContext, buildReviewPrompt } from "../src/context/reviewContext";
+import { getImpactRadius, mapChangedRangesToNodes } from "../src/graph/impact";
+import { scoreRisks } from "../src/graph/risk";
+import { initializeGraphSchema } from "../src/graph/schema";
+import { type GraphEdgeRecord, type GraphNodeRecord, GraphStore } from "../src/graph/store";
+import { DEFAULT_CONFIG } from "../src/repo/config";
+import { parseUnifiedDiff } from "../src/repo/diff";
+import { openSqliteAdapter } from "../src/sqlite/adapter";
+
+const now = Date.now();
+
+test("parseUnifiedDiff maps add/delete/rename hunks", () => {
+  const changes = parseUnifiedDiff(`diff --git a/src/a.ts b/src/a.ts
+@@ -1,0 +2,2 @@
++one
++two
+diff --git a/src/b.ts b/src/c.ts
+similarity index 90%
+rename from src/b.ts
+rename to src/c.ts
+@@ -3 +3 @@
+-old
++new
+diff --git a/src/d.ts b/src/d.ts
+deleted file mode 100644
+@@ -5,2 +0,0 @@
+-old
+`);
+
+  expect(changes).toEqual([
+    { oldPath: "src/a.ts", path: "src/a.ts", status: "modified", ranges: [{ start: 2, end: 3 }] },
+    { oldPath: "src/b.ts", path: "src/c.ts", status: "renamed", ranges: [{ start: 3, end: 3 }] },
+    { oldPath: "src/d.ts", path: "src/d.ts", status: "deleted", ranges: [{ start: 0, end: 0 }] },
+  ]);
+});
+
+test("impact radius is deterministic and bounded", async () => {
+  const store = await createStore();
+  store.storeFileBatch(
+    "src/auth.ts",
+    [
+      node("src/auth.ts", "File", "src/auth.ts", 1, 20),
+      node("src/auth.ts::login", "Function", "src/auth.ts", 2, 8),
+    ],
+    [edge("CALLS", "src/auth.ts::login", "src/db.ts::save", "src/auth.ts")],
+  );
+  store.storeFileBatch(
+    "src/db.ts",
+    [
+      node("src/db.ts", "File", "src/db.ts", 1, 20),
+      node("src/db.ts::save", "Function", "src/db.ts", 2, 8),
+    ],
+    [],
+  );
+  store.storeFileBatch(
+    "src/db.test.ts",
+    [node("src/db.test.ts::test save", "Test", "src/db.test.ts", 1, 3, true)],
+    [edge("TESTED_BY", "src/db.ts::save", "src/db.test.ts::test save", "src/db.test.ts")],
+  );
+
+  const changed = mapChangedRangesToNodes(store, [
+    { path: "src/auth.ts", ranges: [{ start: 3, end: 3 }] },
+  ]);
+  expect(changed.map((item) => item.qualifiedName)).toEqual(["src/auth.ts::login"]);
+
+  const impact = getImpactRadius(store, changed, { maxDepth: 2, maxNodes: 10 });
+  expect(impact.impactedFiles).toEqual(["src/auth.ts", "src/db.test.ts", "src/db.ts"]);
+  expect(impact.testFiles).toEqual(["src/db.test.ts"]);
+  expect(impact.truncated).toBe(false);
+});
+
+test("risk scoring ranks sensitive untested node above low-risk test node", async () => {
+  const store = await createStore();
+  const sensitive = node("src/auth-api.ts::login", "Function", "src/auth-api.ts", 1, 5);
+  const low = node("src/auth-api.test.ts::test login", "Test", "src/auth-api.test.ts", 1, 5, true);
+  store.storeFileBatch("src/auth-api.ts", [sensitive], []);
+  store.storeFileBatch("src/auth-api.test.ts", [low], []);
+
+  const risks = scoreRisks(store, [low, sensitive]);
+  expect(risks[0]?.node.qualifiedName).toBe(sensitive.qualifiedName);
+  expect(risks[0]?.score).toBeGreaterThan(risks[1]?.score ?? 0);
+});
+
+test("review context stays bounded and prompt contains JSON contract", async () => {
+  const repoRoot = await mkdtemp(join(tmpdir(), "crg-phase3-"));
+  await $`git init`.cwd(repoRoot).quiet();
+  await mkdir(join(repoRoot, "src"), { recursive: true });
+  await writeFile(join(repoRoot, "src/auth.ts"), "export function login() {\n  return true;\n}\n");
+  await $`git add src/auth.ts`.cwd(repoRoot).quiet();
+  await $`git -c user.email=a@b.test -c user.name=test commit -m init`.cwd(repoRoot).quiet();
+  await writeFile(join(repoRoot, "src/auth.ts"), "export function login() {\n  return false;\n}\n");
+
+  const store = await createStore();
+  store.storeFileBatch(
+    "src/auth.ts",
+    [
+      node("src/auth.ts", "File", "src/auth.ts", 1, 3),
+      node("src/auth.ts::login", "Function", "src/auth.ts", 1, 3),
+    ],
+    [],
+  );
+  const context = await buildReviewContext({
+    repoRoot,
+    store,
+    config: { ...DEFAULT_CONFIG, maxContextChars: 800 },
+  });
+  const prompt = buildReviewPrompt(context);
+
+  expect(context.text.length).toBeLessThanOrEqual(812);
+  expect(prompt).toContain("<!-- pi-code-review-graph-json -->");
+  expect(prompt).toContain("Do not edit files");
+});
+
+async function createStore(): Promise<GraphStore> {
+  const adapter = await openSqliteAdapter(":memory:");
+  initializeGraphSchema(adapter);
+  return new GraphStore(adapter);
+}
+
+function node(
+  qualifiedName: string,
+  kind: string,
+  filePath: string,
+  lineStart: number,
+  lineEnd: number,
+  isTest = false,
+): GraphNodeRecord {
+  return {
+    kind,
+    name: qualifiedName.split("::").at(-1) ?? qualifiedName,
+    qualifiedName,
+    filePath,
+    lineStart,
+    lineEnd,
+    language: "ts",
+    parentName: null,
+    params: null,
+    returnType: null,
+    isTest,
+    fileHash: "hash",
+    extraJson: "{}",
+    updatedAt: now,
+  };
+}
+
+function edge(
+  kind: string,
+  sourceQualified: string,
+  targetQualified: string,
+  filePath: string,
+): GraphEdgeRecord {
+  return {
+    kind,
+    sourceQualified,
+    targetQualified,
+    filePath,
+    line: 1,
+    confidence: 1,
+    confidenceTier: "EXTRACTED",
+    extraJson: "{}",
+    updatedAt: now,
+  };
+}

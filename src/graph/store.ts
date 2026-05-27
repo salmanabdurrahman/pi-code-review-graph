@@ -56,6 +56,7 @@ export class GraphStore {
   private readonly selectNodesByFileStatement;
   private readonly selectEdgesBySourceStatement;
   private readonly selectEdgesByTargetStatement;
+  private readonly selectNodeByQualifiedNameStatement;
   private readonly selectFileRecordStatement;
   private readonly selectDependentsStatement;
   private readonly statsStatement;
@@ -115,6 +116,13 @@ export class GraphStore {
         file_path AS filePath, line, confidence, confidence_tier AS confidenceTier,
         extra AS extraJson, updated_at AS updatedAt
       FROM edges WHERE target_qualified = ? ORDER BY source_qualified ASC
+    `);
+    this.selectNodeByQualifiedNameStatement = database.prepare(`
+      SELECT kind, name, qualified_name AS qualifiedName, file_path AS filePath,
+        line_start AS lineStart, line_end AS lineEnd, language, parent_name AS parentName,
+        params, return_type AS returnType, is_test AS isTest, file_hash AS fileHash,
+        extra AS extraJson, updated_at AS updatedAt
+      FROM nodes WHERE qualified_name = ?
     `);
     this.selectFileRecordStatement = database.prepare(`
       SELECT file_hash AS fileHash, MAX(updated_at) AS updatedAt
@@ -200,6 +208,14 @@ export class GraphStore {
   /** Return edges where target matches qualified name. */
   public getEdgesByTarget(targetQualified: string): GraphEdgeRecord[] {
     return this.selectEdgesByTargetStatement.all([targetQualified]) as unknown as GraphEdgeRecord[];
+  }
+
+  /** Return one node by qualified name. */
+  public getNodeByQualifiedName(qualifiedName: string): GraphNodeRecord | undefined {
+    const row = this.selectNodeByQualifiedNameStatement.get([qualifiedName]) as
+      | GraphNodeRecord
+      | undefined;
+    return row ? { ...row, isTest: Boolean(row.isTest) } : undefined;
   }
 
   /** Return latest file hash metadata when file already exists in graph. */
