@@ -21,6 +21,7 @@ jobs:
       - run: bun run lint
       - run: bun test ./test
       - run: bun run build
+      - run: bun run smoke:review-flow
       - run: npm pack --dry-run --ignore-scripts
       - name: Upload package dist
         uses: actions/upload-artifact@v4
@@ -32,6 +33,28 @@ jobs:
             README.md
             LICENSE
           if-no-files-found: error
+
+  language-smoke:
+    name: Language parser smoke (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, go, rust]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-python@v6
+        if: matrix.language == 'python'
+        with:
+          python-version: '3.x'
+      - uses: actions/setup-go@v6
+        if: matrix.language == 'go'
+        with:
+          go-version: 'stable'
+      - run: bun install --frozen-lockfile
+      - run: bun test ./test/parser-adapter.test.ts
+      - run: bun run build
 
   node:
     name: Node 22 Pi runtime smoke
@@ -48,6 +71,7 @@ jobs:
       - run: bun test ./test
       - run: bun run build
       - run: node scripts/smoke-node-sqlite.mjs
+      - run: bun run smoke:review-flow
       - run: npm pack --dry-run --ignore-scripts
       - name: Upload package dist
         uses: actions/upload-artifact@v4

@@ -26,5 +26,7 @@ jobs:
       - run: bun run check
       - run: bun run smoke:node-sqlite
       - run: bun run build
+      - run: bun run smoke:review-flow
+      - run: bun run prepublish:audit
       - run: npm pack --dry-run --ignore-scripts
       - run: npm publish

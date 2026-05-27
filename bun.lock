@@ -5,7 +5,7 @@
     "": {
       "name": "pi-code-review-graph",
       "dependencies": {
-        "web-tree-sitter": "^0.26.9",
+        "web-tree-sitter": "0.26.9",
       },
       "devDependencies": {
         "@biomejs/biome": "^2.4.15",

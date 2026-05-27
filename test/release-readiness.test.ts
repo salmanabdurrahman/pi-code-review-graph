@@ -19,6 +19,7 @@ test("CI workflow runs Bun and Node release-readiness checks", () => {
   expect(workflow).toContain("bun test ./test");
   expect(workflow).toContain("bun run build");
   expect(workflow).toContain("node scripts/smoke-node-sqlite.mjs");
+  expect(workflow).toContain("bun run smoke:review-flow");
   expect(workflow).toContain("npm pack --dry-run --ignore-scripts");
   expect(workflow).toContain("actions/upload-artifact@v4");
 });
@@ -31,11 +32,15 @@ test("publish workflow uses npm trusted publishing prerequisites", () => {
   expect(workflow).toContain("npm install -g npm@latest");
   expect(workflow).toContain("bun run check");
   expect(workflow).toContain("bun run smoke:node-sqlite");
+  expect(workflow).toContain("bun run smoke:review-flow");
+  expect(workflow).toContain("bun run prepublish:audit");
   expect(workflow).toContain("npm publish");
 });
 
 test("npm package readiness guard enforces package contents and dependency split", () => {
   const packageJson = JSON.parse(readText("package.json")) as {
+    module?: string;
+    files?: string[];
     scripts: Record<string, string>;
     dependencies?: Record<string, string>;
     devDependencies?: Record<string, string>;
@@ -43,8 +48,19 @@ test("npm package readiness guard enforces package contents and dependency split
   };
   const auditScript = readText("scripts/audit-npm-package.ts");
 
+  expect(packageJson.module).toBe("./dist/index.ts");
+  expect(packageJson.files).toEqual([
+    "dist",
+    "docs/PRIVACY_SECURITY.md",
+    "docs/LANGUAGE_SUPPORT.md",
+    "docs/RELEASE_NOTES_0_1_0.md",
+    "README.md",
+    "LICENSE",
+    "package.json",
+  ]);
   expect(packageJson.scripts["prepublish:audit"]).toBe("bun scripts/audit-npm-package.ts");
-  expect(packageJson.dependencies).toHaveProperty("web-tree-sitter");
+  expect(packageJson.scripts["smoke:review-flow"]).toBe("bun scripts/smoke-review-flow.ts");
+  expect(packageJson.dependencies?.["web-tree-sitter"]).toBe("0.26.9");
   expect(packageJson.devDependencies).toHaveProperty("tree-sitter-rust");
   expect(packageJson.dependencies).not.toHaveProperty("tree-sitter-rust");
   expect(packageJson.peerDependencies).toHaveProperty("@earendil-works/pi-coding-agent");
@@ -121,19 +137,21 @@ test("all registered CRG tools include prompt guidance and bounded result metada
 
 test("public docs cover usage, privacy, language support, and release safety", () => {
   const readme = readText("README.md");
-  const release = readText("docs/release.md");
-  const privacy = readText("docs/privacy-security.md");
-  const languages = readText("docs/language-support.md");
-
+  const notes = readText("docs/RELEASE_NOTES_0_1_0.md");
+  const checklist = readText(".github/ISSUE_TEMPLATE/release-checklist.yml");
+  const privacy = readText("docs/PRIVACY_SECURITY.md");
+  const languages = readText("docs/LANGUAGE_SUPPORT.md");
   expect(readme).toContain("/crg-build");
   expect(readme).toContain("/crg-impact");
   expect(readme).toContain("/crg-review");
-  expect(readme).toContain("docs/privacy-security.md");
-  expect(readme).toContain("docs/language-support.md");
-  expect(release).toContain("https://docs.npmjs.com/trusted-publishers/");
-  expect(release).toContain("bun run prepublish:audit");
-  expect(release).toContain("web-tree-sitter");
-  expect(release).toContain("https://bun.com/docs/guides/runtime/cicd");
+  expect(readme).toContain("docs/PRIVACY_SECURITY.md");
+  expect(readme).toContain("docs/LANGUAGE_SUPPORT.md");
+  expect(readme).toContain("docs/RELEASE_NOTES_0_1_0.md");
+  expect(readme).toContain(
+    "Additional package docs should be added only when they are intended for public users.",
+  );
+  expect(notes).toContain("Resolved release blockers");
+  expect(checklist).toContain("Maintainer confirmed npm trusted publishing");
   expect(privacy).toContain("does not send telemetry");
   expect(languages).toContain(".tsx");
 });

@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Release notes and package guardrails
+    url: https://github.com/salmanabdurrahman/pi-code-review-graph/blob/main/docs/RELEASE_NOTES_0_1_0.md
+    about: Read release scope, verification guardrails, and rollback notes.

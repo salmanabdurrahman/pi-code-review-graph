@@ -14,6 +14,8 @@ interface PackEntry {
 }
 
 interface PackageJson {
+  module?: string;
+  files?: string[];
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
@@ -27,6 +29,11 @@ const REQUIRED_PEER_DEPENDENCIES = new Set([
   "@earendil-works/pi-tui",
   "typebox",
 ]);
+const PUBLIC_DOCS = new Set([
+  "docs/PRIVACY_SECURITY.md",
+  "docs/LANGUAGE_SUPPORT.md",
+  "docs/RELEASE_NOTES_0_1_0.md",
+]);
 const FORBIDDEN_PACK_PATTERNS = [
   /^\.pi\//u,
   /^references\//u,
@@ -34,6 +41,7 @@ const FORBIDDEN_PACK_PATTERNS = [
   /^test\//u,
   /^tasks\//u,
   /^node_modules\//u,
+  /^docs\/(?!PRIVACY_SECURITY\.md$|LANGUAGE_SUPPORT\.md$|RELEASE_NOTES_0_1_0\.md$)/u,
   /(^|\/)\.env/u,
   /\.db(?:-|$|\.)/u,
   /\.sqlite(?:3)?(?:-|$|\.)/u,
@@ -63,9 +71,20 @@ for (const path of files) {
   }
 }
 
-for (const required of ["package.json", "README.md", "LICENSE", "dist/index.ts"]) {
+for (const required of ["package.json", "README.md", "LICENSE", "dist/index.ts", ...PUBLIC_DOCS]) {
   if (!files.includes(required)) {
     throw new Error(`Required file missing from npm pack dry-run: ${required}`);
+  }
+}
+
+if (packageJson.module !== "./dist/index.ts") {
+  throw new Error("package.json module must resolve to packaged ./dist/index.ts.");
+}
+
+const filesWhitelist = packageJson.files ?? [];
+for (const publicDoc of PUBLIC_DOCS) {
+  if (!filesWhitelist.includes(publicDoc)) {
+    throw new Error(`Public doc missing from package.json files whitelist: ${publicDoc}`);
   }
 }
 
@@ -84,6 +103,10 @@ function validateDependencyMetadata(packageJson: PackageJson): void {
     if (!runtimeDeps.has(dependency)) {
       throw new Error(`Missing runtime dependency: ${dependency}`);
     }
+  }
+
+  if (packageJson.dependencies?.["web-tree-sitter"] !== "0.26.9") {
+    throw new Error("Runtime dependency web-tree-sitter must be pinned to 0.26.9.");
   }
 
   for (const dependency of REQUIRED_DEV_DEPENDENCIES) {

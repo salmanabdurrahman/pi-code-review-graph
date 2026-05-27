@@ -1,0 +1,68 @@
+name: Release checklist
+description: Track public release readiness before publishing a package version.
+title: "Release checklist: vX.Y.Z"
+labels:
+  - release
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this checklist before pushing a release tag. Keep evidence links or command output summaries in the issue.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Package version planned for release.
+      placeholder: v0.1.0
+    validations:
+      required: true
+  - type: checkboxes
+    id: verification
+    attributes:
+      label: Required verification
+      options:
+        - label: "`bun run check` passed locally or in CI."
+          required: true
+        - label: "`bun run smoke:node-sqlite` passed on Node >= 22.14.0."
+          required: true
+        - label: "`bun run benchmark small` completed and results were reviewed."
+          required: true
+        - label: "`bun run pack:dry-run` output contains only intended publish files."
+          required: true
+        - label: "`bun run prepublish:audit` passed and rejected no intended publish file."
+          required: true
+        - label: "`bun run smoke:review-flow` passed command-level review flow."
+          required: true
+        - label: "Maintainer confirmed npm trusted publishing on npmjs.com before tag push."
+          required: true
+        - label: "Local Pi install smoke completed from built `dist`."
+          required: true
+        - label: "README, selected public docs, package metadata, and release notes do not overclaim language support."
+          required: true
+        - label: "No local graph DB, metrics, logs, `.env*`, tarballs, or private references are tracked or staged."
+          required: true
+  - type: textarea
+    id: smoke
+    attributes:
+      label: Pi smoke evidence
+      description: Record Pi version/runtime and commands checked.
+      placeholder: |
+        Pi version/runtime:
+        Commands: /reload, /crg-enable, /crg-build, /crg-status, /crg-impact, /crg-review
+    validations:
+      required: true
+  - type: textarea
+    id: pack
+    attributes:
+      label: Pack dry-run summary
+      description: Paste file count, package size, and notable included files.
+    validations:
+      required: true
+  - type: textarea
+    id: rollback
+    attributes:
+      label: Rollback note
+      description: Confirm deprecate command or mitigation plan if publish fails.
+      placeholder: npm deprecate pi-code-review-graph@X.Y.Z "Deprecated: use newer fixed version"
+    validations:
+      required: true

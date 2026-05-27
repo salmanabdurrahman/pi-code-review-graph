@@ -23,7 +23,7 @@
     "go",
     "rust"
   ],
-  "module": "index.ts",
+  "module": "./dist/index.ts",
   "pi": {
     "extensions": [
       "./dist/index.ts"
@@ -31,7 +31,9 @@
   },
   "files": [
     "dist",
-    "docs",
+    "docs/PRIVACY_SECURITY.md",
+    "docs/LANGUAGE_SUPPORT.md",
+    "docs/RELEASE_NOTES_0_1_0.md",
     "README.md",
     "LICENSE",
     "package.json"
@@ -43,6 +45,7 @@
     "test": "bun test ./test",
     "check": "bun run typecheck && bun run lint && bun test ./test",
     "smoke:node-sqlite": "node scripts/smoke-node-sqlite.mjs",
+    "smoke:review-flow": "bun scripts/smoke-review-flow.ts",
     "benchmark": "bun scripts/benchmark.ts",
     "build": "bun scripts/build-package.ts",
     "pack:dry-run": "bun run build && npm pack --dry-run --ignore-scripts",
@@ -60,6 +63,6 @@
     "typebox": "*"
   },
   "dependencies": {
-    "web-tree-sitter": "^0.26.9"
+    "web-tree-sitter": "0.26.9"
   }
 }
