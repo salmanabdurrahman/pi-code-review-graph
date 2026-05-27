@@ -9,6 +9,7 @@ import { debounceIncrementalUpdate, registerGraphBuildCommands } from "./command
 import { captureReviewOutput, registerReviewCommands } from "./commands/review";
 import { getDatabasePath, registerRepoCommands } from "./commands/status";
 import { buildReviewContext } from "./context/reviewContext";
+import { computeFreshnessState } from "./graph/maintenance";
 import { initializeGraphSchema } from "./graph/schema";
 import { GraphStore } from "./graph/store";
 import { loadRepoConfig } from "./repo/config";
@@ -123,10 +124,10 @@ async function buildInjectedContext(ctx: {
       config: loaded.config,
       store,
     });
-    const staleWarning =
-      stats.lastUpdatedAt === null
-        ? "\n- freshness: stale; graph never built"
-        : `\n- freshness: ${new Date(stats.lastUpdatedAt).toISOString()}`;
+    const freshness = computeFreshnessState(identity.repoRoot, loaded.config, store);
+    const staleWarning = freshness.stale
+      ? `\n- freshness: stale; reasons: ${freshness.reasons.join(", ")}`
+      : `\n- freshness: ${stats.lastUpdatedAt ? new Date(stats.lastUpdatedAt).toISOString() : "never built"}`;
     const text = [`# pi-code-review-graph hidden context`, staleWarning, review.text].join("\n");
     return text.length > loaded.config.maxContextChars
       ? `${text.slice(0, loaded.config.maxContextChars)}\n[truncated]`
@@ -146,7 +147,15 @@ async function readFooterStatus(cwd: string): Promise<string> {
   const identity = await identifyRepo(cwd);
   const loaded = await loadRepoConfig(identity.repoRoot);
   if (!loaded.config.enabled) return "disabled";
-  return "enabled";
+  const adapter = await openSqliteAdapter(getDatabasePath(identity.repoRoot));
+  try {
+    initializeGraphSchema(adapter);
+    const store = new GraphStore(adapter);
+    const freshness = computeFreshnessState(identity.repoRoot, loaded.config, store);
+    return freshness.stale ? "stale" : "enabled";
+  } finally {
+    adapter.close();
+  }
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {

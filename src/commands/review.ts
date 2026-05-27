@@ -7,6 +7,7 @@ import { GraphStore } from "../graph/store";
 import { loadRepoConfig } from "../repo/config";
 import { identifyRepo } from "../repo/identify";
 import { openSqliteAdapter } from "../sqlite/adapter";
+import { openReviewActionsUi } from "../ui/reviewActions";
 import type { CrgCommandContext } from "./status";
 import { getDatabasePath } from "./status";
 
@@ -56,6 +57,23 @@ export function registerReviewCommands(pi: {
         "CRG review prompt queued. Assistant response should include JSON markers.",
         "success",
       );
+    },
+  });
+
+  pi.registerCommand("crg-review-actions", {
+    description: "Open interactive actions for latest CRG review findings.",
+    handler: async (_args, ctx) => {
+      const findings = Array.isArray(
+        (latestReviewJson as { findings?: unknown[] } | undefined)?.findings,
+      )
+        ? ((latestReviewJson as { findings: unknown[] }).findings as Array<{
+            id?: string;
+            severity?: string;
+            title?: string;
+            file?: string;
+          }>)
+        : [];
+      await openReviewActionsUi(ctx, findings);
     },
   });
 

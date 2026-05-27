@@ -2,11 +2,22 @@
 
 import { access, mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import {
+  computeFreshnessState,
+  type GraphFreshnessState,
+  readIndexingSession,
+} from "../graph/maintenance";
 import { initializeGraphSchema } from "../graph/schema";
 import { GraphStore } from "../graph/store";
-import { disableRepoConfig, enableRepoConfig, loadRepoConfig } from "../repo/config";
+import {
+  disableRepoConfig,
+  enableRepoConfig,
+  loadRepoConfig,
+  writeRepoConfig,
+} from "../repo/config";
 import { identifyRepo } from "../repo/identify";
 import { openSqliteAdapter } from "../sqlite/adapter";
+import { openSettingsUi } from "../ui/settings";
 
 /** Command execution context exposed to CRG commands by Pi runtime. */
 export interface CrgCommandContext {
@@ -15,6 +26,7 @@ export interface CrgCommandContext {
   ui: {
     notify(message: string, level: "info" | "error" | "warn" | "success"): void;
     setStatus?(key: string, value: string): void;
+    setWidget?(key: string, content: string[] | undefined): void;
   };
 }
 
@@ -65,6 +77,18 @@ export function registerRepoCommands(pi: {
     },
   });
 
+  pi.registerCommand("crg-settings", {
+    description: "Open code review graph settings UI.",
+    handler: async (_args, ctx) => {
+      const identity = await identifyRepo(ctx.cwd);
+      const loaded = await loadRepoConfig(identity.repoRoot);
+      await openSettingsUi(ctx, loaded.config, async (nextConfig) => {
+        await writeRepoConfig(identity.repoRoot, nextConfig);
+        ctx.ui.notify("CRG settings saved. Run /crg-build if status becomes stale.", "success");
+      });
+    },
+  });
+
   pi.registerCommand("crg-status", {
     description: "Show code review graph status for current repo.",
     handler: async (_args, ctx) => {
@@ -72,11 +96,19 @@ export function registerRepoCommands(pi: {
       const loadedConfig = await loadRepoConfig(identity.repoRoot);
       const dbPath = getDatabasePath(identity.repoRoot);
       const hasDatabase = await pathExists(dbPath);
-      const stats = hasDatabase
-        ? await readGraphStats(dbPath)
-        : { nodeCount: 0, edgeCount: 0, lastUpdatedAt: null };
+      const details = hasDatabase
+        ? await readGraphDetails(dbPath, identity.repoRoot, loadedConfig.config)
+        : {
+            stats: { nodeCount: 0, edgeCount: 0, lastUpdatedAt: null },
+            freshness: undefined,
+            indexing: undefined,
+          };
       const statusLabel =
-        loadedConfig.exists && loadedConfig.config.enabled ? "enabled" : "disabled";
+        loadedConfig.exists && loadedConfig.config.enabled
+          ? details.freshness?.stale
+            ? "stale"
+            : "enabled"
+          : "disabled";
       ctx.ui.setStatus?.("crg", `crg: ${statusLabel}`);
       ctx.ui.notify(
         [
@@ -86,9 +118,12 @@ export function registerRepoCommands(pi: {
           `configPath: ${loadedConfig.path}`,
           `dbPath: ${dbPath}`,
           `dbExists: ${hasDatabase}`,
-          `nodes: ${stats.nodeCount}`,
-          `edges: ${stats.edgeCount}`,
-          `freshness: ${formatFreshness(stats.lastUpdatedAt)}`,
+          `nodes: ${details.stats.nodeCount}`,
+          `edges: ${details.stats.edgeCount}`,
+          `freshness: ${formatFreshness(details.stats.lastUpdatedAt)}`,
+          `stale: ${details.freshness?.stale ?? false}`,
+          `staleReasons: ${details.freshness?.reasons.join(", ") || "none"}`,
+          `indexing: ${details.indexing ? `${details.indexing.status} pid=${details.indexing.pid} mode=${details.indexing.mode}` : "none"}`,
         ].join("\n"),
         "info",
       );
@@ -107,13 +142,24 @@ async function ensureRepoDatabase(repoRoot: string): Promise<string> {
   return dbPath;
 }
 
-async function readGraphStats(
+async function readGraphDetails(
   dbPath: string,
-): Promise<{ nodeCount: number; edgeCount: number; lastUpdatedAt: number | null }> {
+  repoRoot: string,
+  config: Awaited<ReturnType<typeof loadRepoConfig>>["config"],
+): Promise<{
+  stats: { nodeCount: number; edgeCount: number; lastUpdatedAt: number | null };
+  freshness: GraphFreshnessState;
+  indexing: ReturnType<typeof readIndexingSession>;
+}> {
   const adapter = await openSqliteAdapter(dbPath);
   try {
     initializeGraphSchema(adapter);
-    return new GraphStore(adapter).getStats();
+    const store = new GraphStore(adapter);
+    return {
+      stats: store.getStats(),
+      freshness: computeFreshnessState(repoRoot, config, store),
+      indexing: readIndexingSession(store),
+    };
   } finally {
     adapter.close();
   }

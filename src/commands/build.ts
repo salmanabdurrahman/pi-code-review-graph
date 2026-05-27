@@ -2,6 +2,13 @@
 
 import { createHash } from "node:crypto";
 import { access, readFile } from "node:fs/promises";
+import {
+  acquireIndexingSession,
+  backupDatabaseBeforeMigration,
+  computeFreshnessState,
+  finishIndexingSession,
+  persistFreshnessState,
+} from "../graph/maintenance";
 import { initializeGraphSchema } from "../graph/schema";
 import { GraphStore } from "../graph/store";
 import { createTypeScriptParserContext, parseTypeScriptFile } from "../parser/typescriptParser";
@@ -68,10 +75,16 @@ export async function buildGraphForContext(
   const adapter = await openSqliteAdapter(dbPath);
   const startedAt = Date.now();
   ctx.ui.setStatus?.("crg", mode === "full" ? "crg: indexing" : "crg: updating");
+  ctx.ui.setWidget?.("crg-progress", [
+    mode === "full" ? "CRG full build running..." : "CRG incremental update running...",
+    `started: ${new Date(startedAt).toISOString()}`,
+  ]);
 
   try {
+    await backupDatabaseBeforeMigration(dbPath);
     initializeGraphSchema(adapter);
     const store = new GraphStore(adapter);
+    const session = acquireIndexingSession(store, mode);
     const parserContext = await createTypeScriptParserContext(identity.repoRoot);
     const allEligibleFiles = await collectRepoSourceFiles(identity.repoRoot, loadedConfig.config);
     const eligibleByPath = new Map(allEligibleFiles.map((file) => [file.relativePath, file]));
@@ -109,6 +122,11 @@ export async function buildGraphForContext(
         continue;
       }
 
+      ctx.ui.setWidget?.("crg-progress", [
+        mode === "full" ? "CRG full build running..." : "CRG incremental update running...",
+        `file: ${target.file.relativePath}`,
+        `parsed: ${result.filesParsed} skipped: ${result.filesSkipped}`,
+      ]);
       const parsed = await parseTypeScriptFile(target.file, parserContext);
       store.storeFileBatch(target.file.relativePath, parsed.nodes, parsed.edges);
       result.filesParsed += 1;
@@ -130,10 +148,26 @@ export async function buildGraphForContext(
       result.dependentFilesReparsed = incrementalPlan.dependentFilesReparsed;
     }
 
-    store.setMetadata("last_build_at", String(Date.now()));
+    persistFreshnessState(
+      store,
+      computeFreshnessState(identity.repoRoot, loadedConfig.config, store),
+    );
+    finishIndexingSession(store, session, "completed");
     result.durationMs = Date.now() - startedAt;
     return result;
+  } catch (error) {
+    try {
+      const store = new GraphStore(adapter);
+      const session = store.getMetadata("indexing_session");
+      if (session) {
+        finishIndexingSession(store, JSON.parse(session), "failed", (error as Error).message);
+      }
+    } catch {
+      // Best-effort recovery marker update must not hide original indexing error.
+    }
+    throw error;
   } finally {
+    ctx.ui.setWidget?.("crg-progress", undefined);
     adapter.close();
   }
 }

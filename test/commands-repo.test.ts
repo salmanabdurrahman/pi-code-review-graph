@@ -60,7 +60,8 @@ test("/crg-enable creates config and /crg-status reports stats", async () => {
     await commands.get("crg-status")?.handler("", { cwd: root, ui });
     expect(notices.at(-1)?.message).toContain("dbExists: true");
     expect(notices.at(-1)?.message).toContain("nodes: 0");
-    expect(statuses.at(-1)).toEqual({ key: "crg", value: "crg: enabled" });
+    expect(notices.at(-1)?.message).toContain("staleReasons: graph never built");
+    expect(statuses.at(-1)).toEqual({ key: "crg", value: "crg: stale" });
 
     await commands.get("crg-disable")?.handler("", { cwd: root, ui });
     const disabledConfig = await readFile(join(root, ".pi", "code-review-graph.json"), "utf8");
