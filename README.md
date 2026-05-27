@@ -7,6 +7,7 @@ The package is local-first, telemetry-free, and designed for production publish 
 ## Table of Contents
 
 - [Overview](#overview)
+- [Acknowledgements](#acknowledgements)
 - [Package Boundary](#package-boundary)
 - [Core Capabilities](#core-capabilities)
 - [Command Surface](#command-surface)
@@ -37,6 +38,10 @@ This repository is responsible for:
 - Review prompt generation with strict no-edit instruction and JSON marker contract.
 - Pi commands, LLM tools, status UI, review panels, and automatic context injection.
 - Local-only metrics, benchmark harness, release workflow, and npm publish safety docs.
+
+## Acknowledgements
+
+This project is inspired by [`tirth8205/code-review-graph`](https://github.com/tirth8205/code-review-graph) and adapts the graph-aware code review concept into a Pi extension package.
 
 ## Package Boundary
 
