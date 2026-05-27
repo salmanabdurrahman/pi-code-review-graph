@@ -9,8 +9,9 @@
 import type { GraphEdgeRecord, GraphNodeRecord } from "../graph/store";
 import type { CrgConfig } from "../repo/config";
 import type { RepoSourceFile } from "../repo/files";
-import { createHeuristicParserContext, parseHeuristicFile } from "./heuristicParser";
+import { createGoAstParserContext, parseGoAstFile } from "./goAstParser";
 import { createPythonAstParserContext, parsePythonAstFile } from "./pythonAstParser";
+import { createRustTreeSitterParserContext, parseRustTreeSitterFile } from "./rustTreeSitterParser";
 import { createTypeScriptParserContext, parseTypeScriptFile } from "./typescriptParser";
 
 /** Parser confidence tier for graph data provenance. */
@@ -87,10 +88,10 @@ export function getEnabledParserAdapters(config: CrgConfig): ParserAdapter[] {
       adapters.push(pythonAstAdapter);
     }
     if (language === "go") {
-      adapters.push(createHeuristicAdapter("go", [".go"]));
+      adapters.push(goAstAdapter);
     }
     if (language === "rust") {
-      adapters.push(createHeuristicAdapter("rust", [".rs"]));
+      adapters.push(rustTreeSitterAdapter);
     }
   }
 
@@ -130,20 +131,36 @@ const pythonAstAdapter: ParserAdapter<Awaited<ReturnType<typeof createPythonAstP
   parseFile: parsePythonAstFile,
 };
 
-function createHeuristicAdapter(language: "go" | "rust", extensions: string[]): ParserAdapter {
-  return {
-    id: language,
-    language,
-    extensions,
-    confidenceTier: "HEURISTIC",
-    capabilities: {
-      declarations: true,
-      imports: true,
-      calls: false,
-      tests: false,
-      packageBoundaries: false,
-    },
-    createContext: createHeuristicParserContext,
-    parseFile: (source, context) => parseHeuristicFile(source, context, language),
-  };
-}
+const goAstAdapter: ParserAdapter<Awaited<ReturnType<typeof createGoAstParserContext>>> = {
+  id: "go",
+  language: "go",
+  extensions: [".go"],
+  confidenceTier: "AST",
+  capabilities: {
+    declarations: true,
+    imports: true,
+    calls: true,
+    tests: true,
+    packageBoundaries: false,
+  },
+  createContext: createGoAstParserContext,
+  parseFile: parseGoAstFile,
+};
+
+const rustTreeSitterAdapter: ParserAdapter<
+  Awaited<ReturnType<typeof createRustTreeSitterParserContext>>
+> = {
+  id: "rust",
+  language: "rust",
+  extensions: [".rs"],
+  confidenceTier: "AST",
+  capabilities: {
+    declarations: true,
+    imports: true,
+    calls: true,
+    tests: true,
+    packageBoundaries: false,
+  },
+  createContext: createRustTreeSitterParserContext,
+  parseFile: parseRustTreeSitterFile,
+};

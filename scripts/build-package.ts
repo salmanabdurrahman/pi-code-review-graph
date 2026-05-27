@@ -94,10 +94,10 @@ function shouldSkipPath(filePath: string): boolean {
   return SKIP_FILE_PATTERNS.some((pattern) => pattern.test(relativePath));
 }
 
-/** Allow runtime-loadable JS/TS source files only. */
+/** Allow runtime-loadable JS/TS source files and packaged parser assets only. */
 function shouldCopyFile(filePath: string): boolean {
   const relativePath = relative(ROOT_DIR, filePath);
-  return /\.[cm]?[jt]sx?$/u.test(relativePath);
+  return /\.[cm]?[jt]sx?$/u.test(relativePath) || relativePath.endsWith(".wasm");
 }
 
 /** Return whether source path exists without leaking ENOENT handling upstream. */
