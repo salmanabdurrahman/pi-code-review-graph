@@ -220,7 +220,8 @@ function formatBuildResult(title: string, result: BuildGraphResult): string {
   ].join("\n");
 }
 
-async function debounceIncrementalUpdate(ctx: CrgCommandContext): Promise<BuildGraphResult> {
+/** Debounce incremental graph update requests per working directory. */
+export async function debounceIncrementalUpdate(ctx: CrgCommandContext): Promise<BuildGraphResult> {
   const key = ctx.cwd;
   const existing = pendingIncrementalUpdates.get(key);
   if (existing) {

@@ -13,6 +13,7 @@ test("extension factory registers /crg-status and session status hook", async ()
     string,
     (event: unknown, ctx: { cwd: string; ui: MockUI }) => void | Promise<void>
   >();
+  const tools: string[] = [];
 
   await expect(
     extension({
@@ -22,11 +23,26 @@ test("extension factory registers /crg-status and session status hook", async ()
       on: (event, handler) => {
         handlers.set(event, handler);
       },
+      registerTool: (tool: { name: string }) => {
+        tools.push(tool.name);
+      },
     }),
   ).resolves.toBeUndefined();
 
   expect(commands.has("crg-status")).toBe(true);
   expect(handlers.has("session_start")).toBe(true);
+  expect(handlers.has("before_agent_start")).toBe(true);
+  expect(handlers.has("tool_result")).toBe(true);
+  expect(tools).toEqual([
+    "crg_build_or_update_graph",
+    "crg_get_minimal_context",
+    "crg_detect_changes",
+    "crg_get_impact_radius",
+    "crg_query_graph",
+    "crg_search_symbols",
+    "crg_get_review_context",
+    "crg_stats",
+  ]);
 });
 
 test("/crg-status reports disabled repo when config missing", async () => {

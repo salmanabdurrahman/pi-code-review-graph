@@ -60,6 +60,7 @@ export class GraphStore {
   private readonly selectNodeByQualifiedNameStatement;
   private readonly selectFileRecordStatement;
   private readonly selectDependentsStatement;
+  private readonly searchNodesStatement;
   private readonly statsStatement;
   private readonly upsertMetadataStatement;
   private readonly selectMetadataStatement;
@@ -135,6 +136,18 @@ export class GraphStore {
       FROM edges
       WHERE kind = 'IMPORTS_FROM' AND target_qualified = ?
       ORDER BY file_path ASC
+    `);
+    this.searchNodesStatement = database.prepare(`
+      SELECT kind, name, qualified_name AS qualifiedName, file_path AS filePath,
+        line_start AS lineStart, line_end AS lineEnd, language, parent_name AS parentName,
+        params, return_type AS returnType, is_test AS isTest, file_hash AS fileHash,
+        extra AS extraJson, updated_at AS updatedAt
+      FROM nodes
+      WHERE name LIKE ? OR qualified_name LIKE ? OR file_path LIKE ?
+      ORDER BY
+        CASE WHEN name = ? THEN 0 WHEN name LIKE ? THEN 1 ELSE 2 END,
+        qualified_name ASC
+      LIMIT ?
     `);
     this.statsStatement = database.prepare(`
       SELECT
@@ -240,6 +253,23 @@ export class GraphStore {
     return this.selectDependentsStatement
       .all<{ filePath: string }>([targetFilePath])
       .map((row) => row.filePath);
+  }
+
+  /** Search nodes by symbol name, qualified name, or file path. */
+  public searchNodes(query: string, limit: number): GraphNodeRecord[] {
+    const safeLimit = Math.max(1, Math.min(100, Math.floor(limit)));
+    const contains = `%${query}%`;
+    const prefix = `${query}%`;
+    return (
+      this.searchNodesStatement.all([
+        contains,
+        contains,
+        contains,
+        query,
+        prefix,
+        safeLimit,
+      ]) as unknown as GraphNodeRecord[]
+    ).map((row) => ({ ...row, isTest: Boolean(row.isTest) }));
   }
 
   /** Persist small metadata key-value pair. */

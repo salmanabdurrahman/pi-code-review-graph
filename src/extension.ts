@@ -1,15 +1,23 @@
 /**
  * Pi extension bootstrap.
  *
- * Current behavior:
- * - exposes `/crg-enable`, `/crg-disable`, `/crg-status`
- * - sets footer status on session start
- * - keeps repo config and SQLite storage local to repo
+ * Registers CRG commands, LLM tools, automatic context injection, footer status,
+ * and best-effort incremental updates after edit/write tool results.
  */
 
-import { registerGraphBuildCommands } from "./commands/build";
+import { debounceIncrementalUpdate, registerGraphBuildCommands } from "./commands/build";
 import { captureReviewOutput, registerReviewCommands } from "./commands/review";
-import { registerRepoCommands } from "./commands/status";
+import { getDatabasePath, registerRepoCommands } from "./commands/status";
+import { buildReviewContext } from "./context/reviewContext";
+import { initializeGraphSchema } from "./graph/schema";
+import { GraphStore } from "./graph/store";
+import { loadRepoConfig } from "./repo/config";
+import { identifyRepo } from "./repo/identify";
+import { openSqliteAdapter } from "./sqlite/adapter";
+import { registerCrgTools } from "./tools/register";
+
+const CONTEXT_PROMPT_PATTERN =
+  /\b(implement|debug|fix|review|refactor|test|bug|error|impact|risk|change|changes)\b/iu;
 
 /** Minimal Pi extension contract required by current implementation. */
 interface ExtensionAPI {
@@ -17,13 +25,16 @@ interface ExtensionAPI {
     name: string,
     command: {
       description: string;
-      handler(args: string, ctx: { cwd: string; ui: StatusUI }): Promise<void>;
+      handler(args: string, ctx: { cwd: string; ui: StatusUI; pi?: RuntimePi }): Promise<void>;
     },
   ): void;
-  on?(
-    event: string,
-    handler: (event: unknown, ctx: { cwd: string; ui: StatusUI }) => void | Promise<void>,
-  ): void;
+  registerTool?(tool: unknown): void;
+  on?(event: string, handler: any): void;
+}
+
+interface RuntimePi {
+  sendUserMessage?(message: string): void | Promise<void>;
+  openEditor?(title: string, content: string): void | Promise<void>;
 }
 
 /** Minimal status UI contract used by current command and lifecycle hooks. */
@@ -32,13 +43,14 @@ interface StatusUI {
   setStatus?(key: string, value: string): void;
 }
 
-/** Register Pi extension commands and lifecycle hooks. */
+/** Register Pi extension commands, tools, and lifecycle hooks. */
 export default async function codeReviewGraphExtension(pi: ExtensionAPI): Promise<void> {
   registerRepoCommands(pi);
   registerGraphBuildCommands(pi);
   registerReviewCommands(pi);
+  registerCrgTools(pi);
 
-  pi.on?.("assistant_message", async (event) => {
+  pi.on?.("assistant_message", async (event: unknown) => {
     const message =
       typeof event === "string"
         ? event
@@ -49,8 +61,108 @@ export default async function codeReviewGraphExtension(pi: ExtensionAPI): Promis
     }
   });
 
-  pi.on?.("session_start", async (_event, ctx) => {
-    ctx.ui.setStatus?.("crg", "crg: ready");
+  pi.on?.("before_agent_start", async (event: unknown, ctx: { cwd: string; ui: StatusUI }) => {
+    const data = asRecord(event);
+    const prompt = typeof data?.prompt === "string" ? data.prompt : "";
+    if (!CONTEXT_PROMPT_PATTERN.test(prompt)) return undefined;
+
+    const context = await buildInjectedContext(ctx).catch((error) => {
+      ctx.ui.setStatus?.("crg", "crg: stale");
+      return `# pi-code-review-graph\n- warning: graph context unavailable: ${(error as Error).message}`;
+    });
+    if (!context) return undefined;
+
+    return {
+      message: {
+        customType: "pi-code-review-graph-context",
+        content: context,
+        display: false,
+      },
+    };
+  });
+
+  pi.on?.("tool_result", async (event: unknown, ctx: { cwd: string; ui: StatusUI }) => {
+    const data = asRecord(event);
+    if (data?.toolName !== "edit" && data?.toolName !== "write") return undefined;
+    if (data.isError === true) return undefined;
+
+    const enabled = await isAutoUpdateEnabled(ctx.cwd).catch(() => false);
+    if (!enabled) return undefined;
+
+    const touchedPath = extractTouchedPath(data);
+    ctx.ui.setStatus?.("crg", touchedPath ? `crg: updating ${touchedPath}` : "crg: updating");
+    debounceIncrementalUpdate(ctx).catch((error) => {
+      ctx.ui.setStatus?.("crg", "crg: stale");
+      ctx.ui.notify(`CRG auto-update warning: ${(error as Error).message}`, "warn");
+    });
+    return undefined;
+  });
+
+  pi.on?.("session_start", async (_event: unknown, ctx: { cwd: string; ui: StatusUI }) => {
+    const status = await readFooterStatus(ctx.cwd).catch(() => "ready");
+    ctx.ui.setStatus?.("crg", `crg: ${status}`);
     ctx.ui.notify("pi-code-review-graph loaded. Use /crg-enable or /crg-status.", "info");
   });
+}
+
+async function buildInjectedContext(ctx: {
+  cwd: string;
+  ui: StatusUI;
+}): Promise<string | undefined> {
+  const identity = await identifyRepo(ctx.cwd);
+  const loaded = await loadRepoConfig(identity.repoRoot);
+  if (!loaded.config.enabled || !loaded.config.autoInjectContext) return undefined;
+
+  const adapter = await openSqliteAdapter(getDatabasePath(identity.repoRoot));
+  try {
+    initializeGraphSchema(adapter);
+    const store = new GraphStore(adapter);
+    const stats = store.getStats();
+    const review = await buildReviewContext({
+      repoRoot: identity.repoRoot,
+      config: loaded.config,
+      store,
+    });
+    const staleWarning =
+      stats.lastUpdatedAt === null
+        ? "\n- freshness: stale; graph never built"
+        : `\n- freshness: ${new Date(stats.lastUpdatedAt).toISOString()}`;
+    const text = [`# pi-code-review-graph hidden context`, staleWarning, review.text].join("\n");
+    return text.length > loaded.config.maxContextChars
+      ? `${text.slice(0, loaded.config.maxContextChars)}\n[truncated]`
+      : text;
+  } finally {
+    adapter.close();
+  }
+}
+
+async function isAutoUpdateEnabled(cwd: string): Promise<boolean> {
+  const identity = await identifyRepo(cwd);
+  const loaded = await loadRepoConfig(identity.repoRoot);
+  return loaded.config.enabled && loaded.config.autoUpdateAfterEdit;
+}
+
+async function readFooterStatus(cwd: string): Promise<string> {
+  const identity = await identifyRepo(cwd);
+  const loaded = await loadRepoConfig(identity.repoRoot);
+  if (!loaded.config.enabled) return "disabled";
+  return "enabled";
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function extractTouchedPath(event: Record<string, unknown>): string | undefined {
+  const input = event.input as Record<string, unknown> | undefined;
+  const direct = input?.path;
+  if (typeof direct === "string") return direct;
+  const edits = input?.edits;
+  if (Array.isArray(edits)) {
+    const path = (edits[0] as Record<string, unknown> | undefined)?.path;
+    if (typeof path === "string") return path;
+  }
+  return undefined;
 }
