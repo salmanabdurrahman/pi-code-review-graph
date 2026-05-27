@@ -22,8 +22,8 @@ interface PackageJson {
   pi?: { extensions?: string[] };
 }
 
-const REQUIRED_RUNTIME_DEPENDENCIES = new Set(["web-tree-sitter"]);
-const REQUIRED_DEV_DEPENDENCIES = new Set(["tree-sitter-rust", "typescript", "@biomejs/biome"]);
+const REQUIRED_RUNTIME_DEPENDENCIES = new Set(["typescript", "web-tree-sitter"]);
+const REQUIRED_DEV_DEPENDENCIES = new Set(["tree-sitter-rust", "@biomejs/biome"]);
 const REQUIRED_PEER_DEPENDENCIES = new Set([
   "@earendil-works/pi-coding-agent",
   "@earendil-works/pi-tui",
@@ -109,6 +109,10 @@ function validateDependencyMetadata(packageJson: PackageJson): void {
     throw new Error("Runtime dependency web-tree-sitter must be pinned to 0.26.9.");
   }
 
+  if (!packageJson.dependencies?.typescript) {
+    throw new Error("Runtime dependency typescript must be declared for parser imports.");
+  }
+
   for (const dependency of REQUIRED_DEV_DEPENDENCIES) {
     if (!devDeps.has(dependency)) {
       throw new Error(`Missing dev dependency: ${dependency}`);
@@ -121,7 +125,7 @@ function validateDependencyMetadata(packageJson: PackageJson): void {
     }
   }
 
-  for (const dependency of ["tree-sitter-rust", "typescript", "@biomejs/biome"]) {
+  for (const dependency of ["tree-sitter-rust", "@biomejs/biome"]) {
     if (runtimeDeps.has(dependency)) {
       throw new Error(`Dev-only dependency listed as runtime dependency: ${dependency}`);
     }
