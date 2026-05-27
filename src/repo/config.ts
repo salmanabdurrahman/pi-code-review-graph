@@ -20,10 +20,14 @@ export interface CrgReviewConfig {
 /** Repo-local CRG config shape. */
 export type ExperimentalLanguage = "python" | "go" | "rust";
 
+/** Language identifiers accepted by repo config. */
+export type EnabledLanguage = "typescript" | "javascript" | "python" | "go" | "rust";
+
 export interface CrgConfig {
   enabled: boolean;
   include: string[];
   exclude: string[];
+  enabledLanguages: EnabledLanguage[];
   experimentalLanguages: ExperimentalLanguage[];
   maxFileBytes: number;
   maxImpactDepth: number;
@@ -38,6 +42,7 @@ export interface CrgConfig {
 export const DEFAULT_CONFIG: CrgConfig = {
   enabled: true,
   include: ["**/*"],
+  enabledLanguages: ["typescript", "javascript", "python", "go", "rust"],
   experimentalLanguages: [],
   exclude: [
     ".git/**",
@@ -129,6 +134,7 @@ function validateAndMergeConfig(input: unknown, source: string): CrgConfig {
     enabled: asBoolean(value.enabled, `${source}:enabled`, DEFAULT_CONFIG.enabled),
     include: asStringArray(value.include, `${source}:include`, DEFAULT_CONFIG.include),
     exclude: asStringArray(value.exclude, `${source}:exclude`, DEFAULT_CONFIG.exclude),
+    enabledLanguages: resolveEnabledLanguages(value, source),
     experimentalLanguages: asExperimentalLanguages(
       value.experimentalLanguages,
       `${source}:experimentalLanguages`,
@@ -215,6 +221,23 @@ function asStringArray(value: unknown, label: string, fallback: string[]): strin
   return [...value];
 }
 
+function resolveEnabledLanguages(
+  value: Record<string, unknown>,
+  source: string,
+): EnabledLanguage[] {
+  const enabled = asEnabledLanguages(
+    value.enabledLanguages,
+    `${source}:enabledLanguages`,
+    DEFAULT_CONFIG.enabledLanguages,
+  );
+  const legacy = asExperimentalLanguages(
+    value.experimentalLanguages,
+    `${source}:experimentalLanguages`,
+    DEFAULT_CONFIG.experimentalLanguages,
+  );
+  return uniqueLanguages([...enabled, ...legacy]);
+}
+
 function asExperimentalLanguages(
   value: unknown,
   label: string,
@@ -228,6 +251,25 @@ function asExperimentalLanguages(
     }
   }
   return languages as ExperimentalLanguage[];
+}
+
+function asEnabledLanguages(
+  value: unknown,
+  label: string,
+  fallback: EnabledLanguage[],
+): EnabledLanguage[] {
+  const languages = asStringArray(value, label, fallback);
+  const allowed = new Set(["typescript", "javascript", "python", "go", "rust"]);
+  for (const language of languages) {
+    if (!allowed.has(language)) {
+      throw new Error(`Invalid CRG config at ${label}: unsupported language ${language}.`);
+    }
+  }
+  return uniqueLanguages(languages as EnabledLanguage[]);
+}
+
+function uniqueLanguages(languages: EnabledLanguage[]): EnabledLanguage[] {
+  return [...new Set(languages)];
 }
 
 function asPositiveInteger(value: unknown, label: string, fallback: number): number {

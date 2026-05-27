@@ -64,6 +64,30 @@ test("loadRepoConfig merges partial config", async () => {
     expect(result.config.enabled).toBe(false);
     expect(result.config.review.includeTestGaps).toBe(false);
     expect(result.config.review.includeAiSlopChecks).toBe(true);
+    expect(result.config.enabledLanguages).toEqual([
+      "typescript",
+      "javascript",
+      "python",
+      "go",
+      "rust",
+    ]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("loadRepoConfig accepts legacy experimental language flags", async () => {
+  const root = await makeTempDir("crg-config-legacy-languages-");
+  const configPath = getConfigPath(root);
+  await Bun.write(
+    configPath,
+    JSON.stringify({ enabledLanguages: ["typescript"], experimentalLanguages: ["python"] }),
+  );
+
+  try {
+    const result = await loadRepoConfig(root);
+    expect(result.config.enabledLanguages).toEqual(["typescript", "python"]);
+    expect(result.config.experimentalLanguages).toEqual(["python"]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

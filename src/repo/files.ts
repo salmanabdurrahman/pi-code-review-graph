@@ -1,8 +1,8 @@
 /**
  * File collection and filtering for graph indexing.
  *
- * Current indexer always indexes supported TS/JS source files. Experimental
- * Python/Go/Rust files are indexed only when enabled in repo config.
+ * Current indexer indexes source files for configured languages. Python and Go
+ * may still be skipped later when local runtimes are unavailable.
  */
 
 import { spawnSync } from "node:child_process";
@@ -10,8 +10,9 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import type { CrgConfig } from "./config";
 
-const TYPESCRIPT_SOURCE_PATTERN = /\.[cm]?[jt]sx?$/u;
-const EXPERIMENTAL_SOURCE_PATTERNS = {
+const LANGUAGE_SOURCE_PATTERNS = {
+  typescript: /\.[cm]?tsx?$/u,
+  javascript: /\.[cm]?jsx?$/u,
   python: /\.py$/u,
   go: /\.go$/u,
   rust: /\.rs$/u,
@@ -124,12 +125,8 @@ export async function collectChangedRepoFiles(repoRoot: string): Promise<string[
 }
 
 function isSupportedSourcePath(path: string, config: CrgConfig): boolean {
-  if (TYPESCRIPT_SOURCE_PATTERN.test(path)) {
-    return true;
-  }
-
-  return (config.experimentalLanguages ?? []).some((language) =>
-    EXPERIMENTAL_SOURCE_PATTERNS[language].test(path),
+  return (config.enabledLanguages ?? []).some((language) =>
+    LANGUAGE_SOURCE_PATTERNS[language].test(path),
   );
 }
 

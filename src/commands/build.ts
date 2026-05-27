@@ -88,7 +88,12 @@ export async function buildGraphForContext(
     const store = new GraphStore(adapter);
     const session = acquireIndexingSession(store, mode);
     const parserRegistry = await createParserRegistry(identity.repoRoot, loadedConfig.config);
-    const allEligibleFiles = await collectRepoSourceFiles(identity.repoRoot, loadedConfig.config);
+    const allCandidateFiles = await collectRepoSourceFiles(identity.repoRoot, loadedConfig.config);
+    const allEligibleFiles = allCandidateFiles.filter((file) =>
+      parserRegistry.adapters.some((adapter) =>
+        adapter.extensions.some((extension) => file.relativePath.endsWith(extension)),
+      ),
+    );
     const eligibleByPath = new Map(allEligibleFiles.map((file) => [file.relativePath, file]));
     const incrementalPlan =
       mode === "full"
@@ -104,9 +109,13 @@ export async function buildGraphForContext(
             store,
           );
 
+    incrementalPlan.targets = incrementalPlan.targets.filter((target) =>
+      allEligibleFiles.some((file) => file.relativePath === target.file.relativePath),
+    );
+
     const result: BuildGraphResult = {
       mode,
-      filesSeen: allEligibleFiles.length,
+      filesSeen: allCandidateFiles.length,
       filesParsed: 0,
       filesSkipped: 0,
       filesDeleted: 0,
@@ -114,6 +123,7 @@ export async function buildGraphForContext(
       edgeCount: 0,
       durationMs: 0,
       dependentFilesReparsed: 0,
+      warnings: parserRegistry.warnings,
     };
 
     for (const target of incrementalPlan.targets) {
@@ -203,6 +213,7 @@ export interface BuildGraphResult {
   edgeCount: number;
   durationMs: number;
   dependentFilesReparsed: number;
+  warnings: string[];
 }
 
 async function resolveIncrementalTargets(
@@ -260,7 +271,7 @@ async function resolveIncrementalTargets(
 }
 
 function formatBuildResult(title: string, result: BuildGraphResult): string {
-  return [
+  const lines = [
     title,
     `mode: ${result.mode}`,
     `filesSeen: ${result.filesSeen}`,
@@ -271,7 +282,11 @@ function formatBuildResult(title: string, result: BuildGraphResult): string {
     `nodesWritten: ${result.nodeCount}`,
     `edgesWritten: ${result.edgeCount}`,
     `durationMs: ${result.durationMs}`,
-  ].join("\n");
+  ];
+  if (result.warnings.length > 0) {
+    lines.push(`warnings: ${result.warnings.join("; ")}`);
+  }
+  return lines.join("\n");
 }
 
 /** Debounce incremental graph update requests per working directory. */

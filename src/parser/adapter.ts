@@ -1,9 +1,8 @@
 /**
  * Parser adapter contracts and language dispatch.
  *
- * TypeScript remains default parser. Other languages are gated behind explicit
- * config flags so future Tree-sitter/WebAssembly parsers can coexist without
- * changing indexing callers.
+ * Parser availability follows repo language config. Optional runtime-backed
+ * parsers are skipped with warnings when local executables/assets are missing.
  */
 
 import type { GraphEdgeRecord, GraphNodeRecord } from "../graph/store";
@@ -49,6 +48,7 @@ export interface ParserAdapter<Context = unknown> {
 /** Runtime parser registry for enabled repo languages. */
 export interface ParserRegistry {
   adapters: ParserAdapter[];
+  warnings: string[];
   parseFile(source: RepoSourceFile): Promise<ParsedSourceFile>;
 }
 
@@ -60,14 +60,26 @@ export async function createParserRegistry(
   const adapters = getEnabledParserAdapters(config);
   const contexts = new Map<string, unknown>();
 
+  const availableAdapters: ParserAdapter[] = [];
+  const warnings: string[] = [];
+
   for (const adapter of adapters) {
-    contexts.set(adapter.id, await adapter.createContext(repoRoot));
+    try {
+      contexts.set(adapter.id, await adapter.createContext(repoRoot));
+      availableAdapters.push(adapter);
+    } catch (error) {
+      if (adapter.id === "typescript") {
+        throw error;
+      }
+      warnings.push(`${adapter.language} parser unavailable: ${(error as Error).message}`);
+    }
   }
 
   return {
-    adapters,
+    adapters: availableAdapters,
+    warnings,
     parseFile(source) {
-      const adapter = adapters.find((candidate) =>
+      const adapter = availableAdapters.find((candidate) =>
         candidate.extensions.some((extension) => source.relativePath.endsWith(extension)),
       );
       if (!adapter) {
@@ -78,12 +90,16 @@ export async function createParserRegistry(
   };
 }
 
-/** Return enabled parser adapters. TS/JS always enabled; Python/Go/Rust are opt-in. */
+/** Return enabled parser adapters from repo language config. */
 export function getEnabledParserAdapters(config: CrgConfig): ParserAdapter[] {
-  const adapters: ParserAdapter[] = [typescriptAdapter];
-  const experimental = config.experimentalLanguages ?? [];
+  const adapters: ParserAdapter[] = [];
+  const enabled = config.enabledLanguages ?? [];
 
-  for (const language of experimental) {
+  if (enabled.includes("typescript") || enabled.includes("javascript")) {
+    adapters.push(typescriptAdapter);
+  }
+
+  for (const language of enabled) {
     if (language === "python") {
       adapters.push(pythonAstAdapter);
     }
@@ -95,7 +111,11 @@ export function getEnabledParserAdapters(config: CrgConfig): ParserAdapter[] {
     }
   }
 
-  return adapters;
+  if (adapters.length === 0) {
+    adapters.push(typescriptAdapter);
+  }
+
+  return [...new Map(adapters.map((adapter) => [adapter.id, adapter])).values()];
 }
 
 const typescriptAdapter: ParserAdapter<Awaited<ReturnType<typeof createTypeScriptParserContext>>> =

@@ -17,7 +17,11 @@
     "pi-package",
     "pi",
     "code-review",
-    "knowledge-graph"
+    "knowledge-graph",
+    "typescript",
+    "python",
+    "go",
+    "rust"
   ],
   "module": "index.ts",
   "pi": {

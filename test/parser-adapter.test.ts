@@ -12,25 +12,25 @@ async function tempRepo(): Promise<string> {
   return await mkdtemp(join(tmpdir(), "crg-parser-adapter-"));
 }
 
-test("parser registry enables TS parser by default only", () => {
+test("parser registry enables configured default language parsers", () => {
   const adapters = getEnabledParserAdapters(DEFAULT_CONFIG);
-  expect(adapters.map((adapter) => adapter.id)).toEqual(["typescript"]);
+  expect(adapters.map((adapter) => adapter.id)).toEqual(["typescript", "python", "go", "rust"]);
   expect(adapters[0]?.capabilities.calls).toBe(true);
 });
 
-test("experimental language files are collected only when enabled", async () => {
+test("language files are collected only when enabled", async () => {
   const root = await tempRepo();
   await writeFile(join(root, "main.py"), "def run():\n    return 1\n", "utf8");
   await writeFile(join(root, "index.ts"), "export const run = () => 1;\n", "utf8");
 
   const defaultFiles = await collectRepoSourceFiles(root, DEFAULT_CONFIG);
-  expect(defaultFiles.map((file) => file.relativePath)).toEqual(["index.ts"]);
+  expect(defaultFiles.map((file) => file.relativePath)).toEqual(["index.ts", "main.py"]);
 
-  const pythonFiles = await collectRepoSourceFiles(root, {
+  const tsOnlyFiles = await collectRepoSourceFiles(root, {
     ...DEFAULT_CONFIG,
-    experimentalLanguages: ["python"],
+    enabledLanguages: ["typescript"],
   });
-  expect(pythonFiles.map((file) => file.relativePath)).toEqual(["index.ts", "main.py"]);
+  expect(tsOnlyFiles.map((file) => file.relativePath)).toEqual(["index.ts"]);
 });
 
 test("python parser produces AST nodes, imports, calls, and tests behind feature flag", async () => {
@@ -44,7 +44,7 @@ test("python parser produces AST nodes, imports, calls, and tests behind feature
 
   const registry = await createParserRegistry(root, {
     ...DEFAULT_CONFIG,
-    experimentalLanguages: ["python"],
+    enabledLanguages: ["typescript", "python"],
   });
   const parsed = await registry.parseFile({
     absolutePath: filePath,
@@ -80,6 +80,23 @@ test("python parser produces AST nodes, imports, calls, and tests behind feature
   ).toBe(true);
 });
 
+test("parser registry skips missing runtime-backed parsers with warnings", async () => {
+  const originalPath = process.env.PATH;
+  process.env.PATH = "";
+  try {
+    const registry = await createParserRegistry(await tempRepo(), {
+      ...DEFAULT_CONFIG,
+      enabledLanguages: ["typescript", "python", "go"],
+    });
+    expect(registry.adapters.map((adapter) => adapter.id)).not.toContain("go");
+    expect(registry.warnings.some((warning) => warning.includes("go parser unavailable"))).toBe(
+      true,
+    );
+  } finally {
+    process.env.PATH = originalPath;
+  }
+});
+
 test("go and rust parsers produce AST graph data behind feature flags", async () => {
   const root = await tempRepo();
   const goPath = join(root, "main.go");
@@ -97,7 +114,7 @@ test("go and rust parsers produce AST graph data behind feature flags", async ()
 
   const registry = await createParserRegistry(root, {
     ...DEFAULT_CONFIG,
-    experimentalLanguages: ["go", "rust"],
+    enabledLanguages: ["go", "rust"],
   });
 
   const parsedGo = await registry.parseFile({
@@ -133,11 +150,9 @@ test("go and rust parsers produce AST graph data behind feature flags", async ()
     ),
   ).toBe(true);
   expect(
-    getEnabledParserAdapters({ ...DEFAULT_CONFIG, experimentalLanguages: ["go"] })[1]
-      ?.confidenceTier,
+    getEnabledParserAdapters({ ...DEFAULT_CONFIG, enabledLanguages: ["go"] })[0]?.confidenceTier,
   ).toBe("AST");
   expect(
-    getEnabledParserAdapters({ ...DEFAULT_CONFIG, experimentalLanguages: ["rust"] })[1]
-      ?.confidenceTier,
+    getEnabledParserAdapters({ ...DEFAULT_CONFIG, enabledLanguages: ["rust"] })[0]?.confidenceTier,
   ).toBe("AST");
 });
