@@ -204,3 +204,54 @@ test("build and update commands index repo and refresh dependents", async () => 
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("full build removes graph data for files no longer eligible", async () => {
+  const root = await makeTempDir("crg-build-cleanup-");
+  const commands = new Map<
+    string,
+    { description: string; handler(args: string, ctx: { cwd: string; ui: MockUI }): Promise<void> }
+  >();
+
+  type MockUI = {
+    notify(message: string, level: "info" | "error" | "warning"): void;
+    setStatus?(key: string, value: string): void;
+  };
+
+  try {
+    git(root, ["init"]);
+    git(root, ["config", "user.email", "pi@example.com"]);
+    git(root, ["config", "user.name", "Pi"]);
+
+    await writeRepoFile(root, "src/keep.ts", "export const keep = 1;\n");
+    await writeRepoFile(root, "src/remove.ts", "export const remove = 1;\n");
+    git(root, ["add", "."]);
+    git(root, ["commit", "-m", "init"]);
+
+    await extension({
+      registerCommand: (name, command) => {
+        commands.set(name, command);
+      },
+    });
+
+    const ui: MockUI = {
+      notify: () => {},
+      setStatus: () => {},
+    };
+
+    await commands.get("crg-enable")?.handler("", { cwd: root, ui });
+    await commands.get("crg-build")?.handler("", { cwd: root, ui });
+    await rm(join(root, "src", "remove.ts"), { force: true });
+    git(root, ["add", "-A"]);
+    await commands.get("crg-build")?.handler("", { cwd: root, ui });
+
+    const adapter = await openSqliteAdapter(join(root, ".pi", "code-review-graph", "graph.db"));
+    initializeGraphSchema(adapter);
+    const store = new GraphStore(adapter);
+    expect(store.getNodesByFile("src/keep.ts").length).toBeGreaterThan(0);
+    expect(store.getNodesByFile("src/remove.ts")).toHaveLength(0);
+    expect(store.listIndexedFilePaths()).toEqual(["src/keep.ts"]);
+    adapter.close();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

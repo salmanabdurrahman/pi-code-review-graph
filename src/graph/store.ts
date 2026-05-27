@@ -54,6 +54,8 @@ export class GraphStore {
   private readonly upsertEdgeStatement;
   private readonly deleteNodesByFileStatement;
   private readonly deleteEdgesByFileStatement;
+  private readonly deleteStaleEdgesStatement;
+  private readonly selectIndexedFilePathsStatement;
   private readonly selectNodesByFileStatement;
   private readonly selectEdgesBySourceStatement;
   private readonly selectEdgesByTargetStatement;
@@ -105,6 +107,17 @@ export class GraphStore {
     `);
     this.deleteNodesByFileStatement = database.prepare("DELETE FROM nodes WHERE file_path = ?");
     this.deleteEdgesByFileStatement = database.prepare("DELETE FROM edges WHERE file_path = ?");
+    this.deleteStaleEdgesStatement = database.prepare(
+      "DELETE FROM edges WHERE source_qualified LIKE ? OR target_qualified LIKE ?",
+    );
+    this.selectIndexedFilePathsStatement = database.prepare(`
+      SELECT file_path AS filePath FROM nodes
+      WHERE kind <> 'Package'
+      UNION
+      SELECT file_path AS filePath FROM edges
+      WHERE file_path NOT LIKE '%.json'
+      ORDER BY filePath ASC
+    `);
     this.selectNodesByFileStatement = database.prepare(`
       SELECT kind, name, qualified_name AS qualifiedName, file_path AS filePath,
         line_start AS lineStart, line_end AS lineEnd, language, parent_name AS parentName,
@@ -221,6 +234,34 @@ export class GraphStore {
   public removeFileData(filePath: string): void {
     this.deleteEdgesByFileStatement.run([filePath]);
     this.deleteNodesByFileStatement.run([filePath]);
+  }
+
+  /** Delete file-owned graph plus cross-file edges pointing at removed qualified names. */
+  public removeDeletedFileData(filePath: string): void {
+    this.deleteEdgesByFileStatement.run([filePath]);
+    this.deleteStaleEdgesStatement.run([`${filePath}::%`, `${filePath}::%`]);
+    this.deleteNodesByFileStatement.run([filePath]);
+  }
+
+  /** Return repo-relative file paths currently represented in graph storage. */
+  public listIndexedFilePaths(): string[] {
+    return this.selectIndexedFilePathsStatement
+      .all<{ filePath: string }>()
+      .map((row) => row.filePath);
+  }
+
+  /** Remove graph data for files absent from current eligible repo collection. */
+  public removeFilesNotIn(eligibleFilePaths: Iterable<string>): string[] {
+    const eligible = new Set(eligibleFilePaths);
+    const removed: string[] = [];
+    this.database.transaction(() => {
+      for (const filePath of this.listIndexedFilePaths()) {
+        if (eligible.has(filePath)) continue;
+        this.removeDeletedFileData(filePath);
+        removed.push(filePath);
+      }
+    });
+    return removed;
   }
 
   /** Replace one file batch transactionally. */

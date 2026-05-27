@@ -10,7 +10,7 @@ import {
   persistFreshnessState,
 } from "../graph/maintenance";
 import { rebuildPackageBoundaryGraph } from "../graph/packages";
-import { initializeGraphSchema } from "../graph/schema";
+import { GRAPH_SCHEMA_VERSION, initializeGraphSchema } from "../graph/schema";
 import { GraphStore } from "../graph/store";
 import { recordMetric } from "../observability/metrics";
 import { createParserRegistry } from "../parser/adapter";
@@ -83,7 +83,9 @@ export async function buildGraphForContext(
   ]);
 
   try {
-    await backupDatabaseBeforeMigration(dbPath);
+    if (hasPendingSchemaMigration(adapter)) {
+      await backupDatabaseBeforeMigration(dbPath);
+    }
     initializeGraphSchema(adapter);
     const store = new GraphStore(adapter);
     const session = acquireIndexingSession(store, mode);
@@ -146,6 +148,10 @@ export async function buildGraphForContext(
       result.edgeCount += parsed.edges.length;
     }
 
+    if (mode === "full") {
+      result.filesDeleted += store.removeFilesNotIn(eligibleByPath.keys()).length;
+    }
+
     await rebuildPackageBoundaryGraph(identity.repoRoot, store);
 
     if (mode === "incremental") {
@@ -156,7 +162,7 @@ export async function buildGraphForContext(
         if (!store.getFileRecord(changedPath)) {
           continue;
         }
-        store.removeFileData(changedPath);
+        store.removeDeletedFileData(changedPath);
         result.filesDeleted += 1;
       }
       result.dependentFilesReparsed = incrementalPlan.dependentFilesReparsed;
@@ -307,6 +313,19 @@ export async function debounceIncrementalUpdate(ctx: CrgCommandContext): Promise
 
   pendingIncrementalUpdates.set(key, pending);
   return pending;
+}
+
+function hasPendingSchemaMigration(
+  adapter: Awaited<ReturnType<typeof openSqliteAdapter>>,
+): boolean {
+  try {
+    const row = adapter
+      .prepare("SELECT value FROM metadata WHERE key = ?")
+      .get<{ value: string }>(["schema_version"]);
+    return Number(row?.value ?? 0) < GRAPH_SCHEMA_VERSION;
+  } catch {
+    return true;
+  }
 }
 
 async function computeFileHash(file: RepoSourceFile): Promise<string> {
