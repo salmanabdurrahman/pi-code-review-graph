@@ -221,8 +221,13 @@ test("review command queues prompt through Pi sendUserMessage and opens panel ed
   adapter.close();
 
   const commands = new Map<string, { handler(args: string, ctx: any): Promise<void> }>();
-  registerReviewCommands({ registerCommand: (name, command) => commands.set(name, command) });
   const sent: Array<{ message: string; options?: unknown }> = [];
+  registerReviewCommands({
+    registerCommand: (name, command) => commands.set(name, command),
+    sendUserMessage: async (message: string, options?: unknown) => {
+      sent.push({ message, options });
+    },
+  });
   const editors: string[] = [];
   const levels: string[] = [];
 
@@ -231,7 +236,6 @@ test("review command queues prompt through Pi sendUserMessage and opens panel ed
     hasUI: true,
     waitForIdle: async () => undefined,
     isIdle: () => true,
-    sendUserMessage: async (message: string, options?: unknown) => sent.push({ message, options }),
     ui: { notify: (_message: string, level: string) => levels.push(level) },
   });
   expect(sent[0]?.message).toContain("You are running /crg-review.");

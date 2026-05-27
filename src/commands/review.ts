@@ -34,6 +34,10 @@ export function registerReviewCommands(pi: {
       handler(args: string, ctx: ReviewCommandContext): Promise<void>;
     },
   ): void;
+  sendUserMessage?(
+    message: string,
+    options?: { deliverAs?: "steer" | "followUp" },
+  ): void | Promise<void>;
 }): void {
   pi.registerCommand("crg-impact", {
     description: "Show graph impact radius for changed or provided paths.",
@@ -57,7 +61,7 @@ export function registerReviewCommands(pi: {
         );
         const prompt = buildReviewPrompt(result, args.trim());
         latestReviewMarkdown = prompt;
-        await deliverReviewPrompt(ctx, prompt);
+        await deliverReviewPrompt(pi, ctx, prompt);
         await recordMetric(identity.repoRoot, {
           operation: "review",
           status: "success",
@@ -132,13 +136,18 @@ export function registerReviewCommands(pi: {
 }
 
 /** Deliver review prompt through Pi-supported user-message queue semantics. */
-async function deliverReviewPrompt(ctx: ReviewCommandContext, prompt: string): Promise<void> {
+async function deliverReviewPrompt(
+  pi: { sendUserMessage?: ReviewCommandContext["sendUserMessage"] },
+  ctx: ReviewCommandContext,
+  prompt: string,
+): Promise<void> {
   if (typeof ctx.waitForIdle === "function") await ctx.waitForIdle();
-  if (typeof ctx.sendUserMessage !== "function") {
+  const sendUserMessage = pi.sendUserMessage ?? ctx.sendUserMessage;
+  if (typeof sendUserMessage !== "function") {
     throw new Error("CRG review cannot queue prompt: Pi sendUserMessage API unavailable.");
   }
   const busy = typeof ctx.isIdle === "function" ? !ctx.isIdle() : false;
-  await ctx.sendUserMessage(prompt, busy ? { deliverAs: "followUp" } : undefined);
+  await sendUserMessage(prompt, busy ? { deliverAs: "followUp" } : undefined);
 }
 
 /** Parse assistant text for review JSON markers and store latest report. */

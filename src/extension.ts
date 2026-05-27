@@ -30,6 +30,10 @@ interface ExtensionAPI {
     },
   ): void;
   registerTool?(tool: unknown): void;
+  sendUserMessage?(
+    message: string,
+    options?: { deliverAs?: "steer" | "followUp" },
+  ): void | Promise<void>;
   on?(event: string, handler: any): void;
 }
 
