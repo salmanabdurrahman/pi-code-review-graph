@@ -10,6 +10,7 @@ import type { GraphEdgeRecord, GraphNodeRecord } from "../graph/store";
 import type { CrgConfig } from "../repo/config";
 import type { RepoSourceFile } from "../repo/files";
 import { createHeuristicParserContext, parseHeuristicFile } from "./heuristicParser";
+import { createPythonAstParserContext, parsePythonAstFile } from "./pythonAstParser";
 import { createTypeScriptParserContext, parseTypeScriptFile } from "./typescriptParser";
 
 /** Parser confidence tier for graph data provenance. */
@@ -83,7 +84,7 @@ export function getEnabledParserAdapters(config: CrgConfig): ParserAdapter[] {
 
   for (const language of experimental) {
     if (language === "python") {
-      adapters.push(createHeuristicAdapter("python", [".py"]));
+      adapters.push(pythonAstAdapter);
     }
     if (language === "go") {
       adapters.push(createHeuristicAdapter("go", [".go"]));
@@ -113,10 +114,23 @@ const typescriptAdapter: ParserAdapter<Awaited<ReturnType<typeof createTypeScrip
     parseFile: parseTypeScriptFile,
   };
 
-function createHeuristicAdapter(
-  language: "python" | "go" | "rust",
-  extensions: string[],
-): ParserAdapter {
+const pythonAstAdapter: ParserAdapter<Awaited<ReturnType<typeof createPythonAstParserContext>>> = {
+  id: "python",
+  language: "python",
+  extensions: [".py"],
+  confidenceTier: "AST",
+  capabilities: {
+    declarations: true,
+    imports: true,
+    calls: true,
+    tests: true,
+    packageBoundaries: false,
+  },
+  createContext: createPythonAstParserContext,
+  parseFile: parsePythonAstFile,
+};
+
+function createHeuristicAdapter(language: "go" | "rust", extensions: string[]): ParserAdapter {
   return {
     id: language,
     language,

@@ -33,12 +33,12 @@ test("experimental language files are collected only when enabled", async () => 
   expect(pythonFiles.map((file) => file.relativePath)).toEqual(["index.ts", "main.py"]);
 });
 
-test("python parser produces heuristic nodes and imports behind feature flag", async () => {
+test("python parser produces AST nodes, imports, calls, and tests behind feature flag", async () => {
   const root = await tempRepo();
   const filePath = join(root, "app.py");
   await writeFile(
     filePath,
-    "import os\n\nclass Service:\n    pass\n\ndef handle():\n    return os.getcwd()\n",
+    "import os\n\nclass Service:\n    def run(self):\n        return handle()\n\ndef handle():\n    return os.getcwd()\n\ndef test_handle():\n    return handle()\n",
     "utf8",
   );
 
@@ -55,9 +55,29 @@ test("python parser produces heuristic nodes and imports behind feature flag", a
   expect(parsed.nodes.some((node) => node.qualifiedName === "app.py#Service")).toBe(true);
   expect(parsed.nodes.some((node) => node.qualifiedName === "app.py#handle")).toBe(true);
   expect(
+    parsed.nodes.some(
+      (node) => node.kind === "Test" && node.qualifiedName === "app.py#test_handle",
+    ),
+  ).toBe(true);
+  expect(
     parsed.edges.some((edge) => edge.kind === "IMPORTS_FROM" && edge.targetQualified === "os"),
   ).toBe(true);
-  expect(parsed.edges.every((edge) => edge.confidenceTier === "HEURISTIC")).toBe(true);
+  expect(
+    parsed.edges.some(
+      (edge) =>
+        edge.kind === "CALLS" &&
+        edge.sourceQualified === "app.py#test_handle" &&
+        edge.targetQualified === "app.py#handle",
+    ),
+  ).toBe(true);
+  expect(
+    parsed.edges.some(
+      (edge) =>
+        edge.kind === "TESTED_BY" &&
+        edge.sourceQualified === "app.py#handle" &&
+        edge.targetQualified === "app.py#test_handle",
+    ),
+  ).toBe(true);
 });
 
 test("go and rust parsers produce heuristic graph data behind feature flag", async () => {
