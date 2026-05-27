@@ -1,10 +1,12 @@
 /**
- * Phase 0 extension bootstrap.
+ * Phase 1 extension bootstrap.
  *
- * This file keeps Pi integration surface intentionally small until repo config,
- * graph storage, and richer commands land in later phases.
+ * Current behavior:
+ * - exposes `/crg-enable`, `/crg-disable`, `/crg-status`
+ * - sets footer status on session start
+ * - keeps repo config and SQLite storage local to repo
  */
-import { registerStatusCommand } from "./commands/status";
+import { registerRepoCommands } from "./commands/status";
 
 /** Minimal Pi extension contract required by current phase implementation. */
 interface ExtensionAPI {
@@ -17,7 +19,7 @@ interface ExtensionAPI {
   ): void;
   on?(
     event: string,
-    handler: (event: unknown, ctx: { ui: StatusUI }) => void | Promise<void>,
+    handler: (event: unknown, ctx: { cwd: string; ui: StatusUI }) => void | Promise<void>,
   ): void;
 }
 
@@ -27,19 +29,12 @@ interface StatusUI {
   setStatus?(key: string, value: string): void;
 }
 
-/**
- * Register phase 0 Pi extension skeleton.
- *
- * Current behavior stays intentionally small:
- * - exposes `/crg-status`
- * - sets footer status on session start
- * - reports repo as not enabled until phase 1 config lands
- */
+/** Register phase 1 Pi extension skeleton. */
 export default async function codeReviewGraphExtension(pi: ExtensionAPI): Promise<void> {
-  registerStatusCommand(pi);
+  registerRepoCommands(pi);
 
   pi.on?.("session_start", async (_event, ctx) => {
     ctx.ui.setStatus?.("crg", "crg: ready");
-    ctx.ui.notify("pi-code-review-graph loaded. Use /crg-status.", "info");
+    ctx.ui.notify("pi-code-review-graph loaded. Use /crg-enable or /crg-status.", "info");
   });
 }

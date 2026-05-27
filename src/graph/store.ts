@@ -1,0 +1,192 @@
+/**
+ * Typed graph repository over raw SQLite adapter.
+ */
+import type { SqliteAdapter } from "../sqlite/adapter";
+
+/** Stored graph node shape for phase 1 repository layer. */
+export interface GraphNodeRecord {
+  kind: string;
+  name: string;
+  qualifiedName: string;
+  filePath: string;
+  lineStart: number | null;
+  lineEnd: number | null;
+  language: string | null;
+  parentName: string | null;
+  params: string | null;
+  returnType: string | null;
+  isTest: boolean;
+  fileHash: string | null;
+  extraJson: string;
+  updatedAt: number;
+}
+
+/** Stored graph edge shape for phase 1 repository layer. */
+export interface GraphEdgeRecord {
+  kind: string;
+  sourceQualified: string;
+  targetQualified: string;
+  filePath: string;
+  line: number;
+  confidence: number;
+  confidenceTier: string;
+  extraJson: string;
+  updatedAt: number;
+}
+
+/** Basic graph stats used by status command. */
+export interface GraphStats {
+  nodeCount: number;
+  edgeCount: number;
+  lastUpdatedAt: number | null;
+}
+
+/** Repository API isolating SQL from command and parser layers. */
+export class GraphStore {
+  private readonly upsertNodeStatement;
+  private readonly upsertEdgeStatement;
+  private readonly deleteNodesByFileStatement;
+  private readonly deleteEdgesByFileStatement;
+  private readonly selectNodesByFileStatement;
+  private readonly selectEdgesBySourceStatement;
+  private readonly selectEdgesByTargetStatement;
+  private readonly statsStatement;
+
+  public constructor(private readonly database: SqliteAdapter) {
+    this.upsertNodeStatement = database.prepare(`
+      INSERT INTO nodes (
+        kind, name, qualified_name, file_path, line_start, line_end, language,
+        parent_name, params, return_type, is_test, file_hash, extra, updated_at
+      ) VALUES (
+        @kind, @name, @qualifiedName, @filePath, @lineStart, @lineEnd, @language,
+        @parentName, @params, @returnType, @isTest, @fileHash, @extraJson, @updatedAt
+      )
+      ON CONFLICT(qualified_name) DO UPDATE SET
+        kind = excluded.kind,
+        name = excluded.name,
+        file_path = excluded.file_path,
+        line_start = excluded.line_start,
+        line_end = excluded.line_end,
+        language = excluded.language,
+        parent_name = excluded.parent_name,
+        params = excluded.params,
+        return_type = excluded.return_type,
+        is_test = excluded.is_test,
+        file_hash = excluded.file_hash,
+        extra = excluded.extra,
+        updated_at = excluded.updated_at
+    `);
+    this.upsertEdgeStatement = database.prepare(`
+      INSERT INTO edges (
+        kind, source_qualified, target_qualified, file_path, line,
+        confidence, confidence_tier, extra, updated_at
+      ) VALUES (
+        @kind, @sourceQualified, @targetQualified, @filePath, @line,
+        @confidence, @confidenceTier, @extraJson, @updatedAt
+      )
+    `);
+    this.deleteNodesByFileStatement = database.prepare("DELETE FROM nodes WHERE file_path = ?");
+    this.deleteEdgesByFileStatement = database.prepare("DELETE FROM edges WHERE file_path = ?");
+    this.selectNodesByFileStatement = database.prepare(`
+      SELECT kind, name, qualified_name AS qualifiedName, file_path AS filePath,
+        line_start AS lineStart, line_end AS lineEnd, language, parent_name AS parentName,
+        params, return_type AS returnType, is_test AS isTest, file_hash AS fileHash,
+        extra AS extraJson, updated_at AS updatedAt
+      FROM nodes WHERE file_path = ? ORDER BY qualified_name ASC
+    `);
+    this.selectEdgesBySourceStatement = database.prepare(`
+      SELECT kind, source_qualified AS sourceQualified, target_qualified AS targetQualified,
+        file_path AS filePath, line, confidence, confidence_tier AS confidenceTier,
+        extra AS extraJson, updated_at AS updatedAt
+      FROM edges WHERE source_qualified = ? ORDER BY target_qualified ASC
+    `);
+    this.selectEdgesByTargetStatement = database.prepare(`
+      SELECT kind, source_qualified AS sourceQualified, target_qualified AS targetQualified,
+        file_path AS filePath, line, confidence, confidence_tier AS confidenceTier,
+        extra AS extraJson, updated_at AS updatedAt
+      FROM edges WHERE target_qualified = ? ORDER BY source_qualified ASC
+    `);
+    this.statsStatement = database.prepare(`
+      SELECT
+        (SELECT COUNT(*) FROM nodes) AS nodeCount,
+        (SELECT COUNT(*) FROM edges) AS edgeCount,
+        MAX(updated_at) AS lastUpdatedAt
+      FROM nodes
+    `);
+  }
+
+  /** Insert or update one graph node by qualified name. */
+  public upsertNode(node: GraphNodeRecord): void {
+    this.upsertNodeStatement.run({ ...node, isTest: node.isTest ? 1 : 0 } as Record<
+      string,
+      string | number | bigint | Uint8Array | null
+    >);
+  }
+
+  /** Insert one graph edge. Caller clears file data before batch replace. */
+  public upsertEdge(edge: GraphEdgeRecord): void {
+    this.upsertEdgeStatement.run(
+      edge as unknown as Record<string, string | number | bigint | Uint8Array | null>,
+    );
+  }
+
+  /** Delete file-owned nodes and edges before incremental reinsert. */
+  public removeFileData(filePath: string): void {
+    this.deleteEdgesByFileStatement.run([filePath]);
+    this.deleteNodesByFileStatement.run([filePath]);
+  }
+
+  /** Replace one file batch transactionally. */
+  public storeFileBatch(
+    filePath: string,
+    nodes: GraphNodeRecord[],
+    edges: GraphEdgeRecord[],
+  ): void {
+    this.database.transaction(() => {
+      this.removeFileData(filePath);
+      for (const node of nodes) {
+        this.upsertNode(node);
+      }
+      for (const edge of edges) {
+        this.upsertEdge(edge);
+      }
+    });
+  }
+
+  /** Return nodes stored for given file. */
+  public getNodesByFile(filePath: string): GraphNodeRecord[] {
+    return (this.selectNodesByFileStatement.all([filePath]) as unknown as GraphNodeRecord[]).map(
+      (row) => ({
+        ...row,
+        isTest: Boolean(row.isTest),
+      }),
+    );
+  }
+
+  /** Return edges where source matches qualified name. */
+  public getEdgesBySource(sourceQualified: string): GraphEdgeRecord[] {
+    return this.selectEdgesBySourceStatement.all([sourceQualified]) as unknown as GraphEdgeRecord[];
+  }
+
+  /** Return edges where target matches qualified name. */
+  public getEdgesByTarget(targetQualified: string): GraphEdgeRecord[] {
+    return this.selectEdgesByTargetStatement.all([targetQualified]) as unknown as GraphEdgeRecord[];
+  }
+
+  /** Return aggregate graph stats for status and health checks. */
+  public getStats(): GraphStats {
+    const row = (this.statsStatement.get() as
+      | { nodeCount: number; edgeCount: number; lastUpdatedAt: number | null }
+      | undefined) ?? {
+      nodeCount: 0,
+      edgeCount: 0,
+      lastUpdatedAt: null,
+    };
+
+    return {
+      nodeCount: Number(row.nodeCount ?? 0),
+      edgeCount: Number(row.edgeCount ?? 0),
+      lastUpdatedAt: row.lastUpdatedAt === null ? null : Number(row.lastUpdatedAt),
+    };
+  }
+}

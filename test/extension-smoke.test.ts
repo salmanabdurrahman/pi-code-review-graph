@@ -9,7 +9,10 @@ test("extension factory registers /crg-status and session status hook", async ()
       handler(args: string, ctx: { cwd: string; ui: MockUI }): Promise<void>;
     }
   >();
-  const handlers = new Map<string, (event: unknown, ctx: { ui: MockUI }) => void | Promise<void>>();
+  const handlers = new Map<
+    string,
+    (event: unknown, ctx: { cwd: string; ui: MockUI }) => void | Promise<void>
+  >();
 
   await expect(
     extension({
@@ -26,7 +29,7 @@ test("extension factory registers /crg-status and session status hook", async ()
   expect(handlers.has("session_start")).toBe(true);
 });
 
-test("/crg-status reports repo not enabled in phase 0", async () => {
+test("/crg-status reports disabled repo when config missing", async () => {
   const commands = new Map<
     string,
     {
@@ -43,8 +46,10 @@ test("/crg-status reports repo not enabled in phase 0", async () => {
   const notices: Array<{ message: string; level: string }> = [];
   const statuses: Array<{ key: string; value: string }> = [];
 
+  const repoRoot = await Bun.$`mktemp -d`.text();
+
   await commands.get("crg-status")?.handler("", {
-    cwd: "/repo/demo",
+    cwd: repoRoot.trim(),
     ui: {
       notify: (message, level) => {
         notices.push({ message, level });
@@ -55,13 +60,11 @@ test("/crg-status reports repo not enabled in phase 0", async () => {
     },
   });
 
-  expect(notices).toEqual([
-    {
-      message: "crg: not enabled for /repo/demo. Run /crg-enable after phase 1.",
-      level: "info",
-    },
-  ]);
+  expect(notices[0]?.message).toContain("crg: disabled");
+  expect(notices[0]?.message).toContain("dbExists: false");
   expect(statuses).toEqual([{ key: "crg", value: "crg: disabled" }]);
+
+  await Bun.$`rm -rf ${repoRoot.trim()}`;
 });
 
 type MockUI = {
