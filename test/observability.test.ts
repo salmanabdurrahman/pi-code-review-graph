@@ -1,3 +1,5 @@
+/** Tests for local-only metrics privacy and status reporting. */
+
 import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -36,6 +38,26 @@ test("local metrics write JSONL and summarize without network exporters", async 
     expect(events.at(0)?.operation).toBe("build");
     expect(events.at(1)?.error).toBe("boom");
     expect(summarizeMetrics(events).join("\n")).toContain("review: count=1 errors=1");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("local metrics redact secret-like error values", async () => {
+  const root = await makeTempDir("crg-metrics-redact-");
+  try {
+    await recordMetric(root, {
+      operation: "tool",
+      status: "error",
+      durationMs: 1,
+      error: "failed TOKEN=abc123 PASSWORD=hunter2",
+    });
+
+    const events = await readRecentMetrics(root, 10);
+    expect(events.at(0)?.error).toContain("TOKEN=[redacted]");
+    expect(events.at(0)?.error).toContain("PASSWORD=[redacted]");
+    expect(events.at(0)?.error).not.toContain("abc123");
+    expect(events.at(0)?.error).not.toContain("hunter2");
   } finally {
     await rm(root, { recursive: true, force: true });
   }

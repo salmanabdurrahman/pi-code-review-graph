@@ -206,7 +206,10 @@ async function resolveGoExecutable(): Promise<string> {
 
 function canRunGo(executable: string): Promise<boolean> {
   return new Promise((resolve) => {
-    const child = spawn(executable, ["version"], { stdio: ["ignore", "ignore", "ignore"] });
+    const child = spawn(executable, ["version"], {
+      stdio: ["ignore", "ignore", "ignore"],
+      timeout: 5_000,
+    });
     child.on("error", () => resolve(false));
     child.on("close", (code) => resolve(code === 0));
   });
@@ -252,7 +255,11 @@ function normalizeGoPayload(raw: any): GoAstPayload {
 
 function runProcess(command: string, args: string[], cwd?: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(command, args, {
+      cwd,
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: 15_000,
+    });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk) => {

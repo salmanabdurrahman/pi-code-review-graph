@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { $ } from "bun";
+import { captureReviewOutput, registerReviewCommands } from "../src/commands/review";
 import { buildReviewContext, buildReviewPrompt } from "../src/context/reviewContext";
 import { getImpactRadius, mapChangedRangesToNodes } from "../src/graph/impact";
 import { scoreRisks } from "../src/graph/risk";
@@ -116,6 +117,23 @@ test("review context stays bounded and prompt contains JSON contract", async () 
   expect(context.text.length).toBeLessThanOrEqual(812);
   expect(prompt).toContain("<!-- pi-code-review-graph-json -->");
   expect(prompt).toContain("Do not edit files");
+});
+
+test("review panel handles malformed assistant JSON without throwing", async () => {
+  const commands = new Map<string, { handler(args: string, ctx: any): Promise<void> }>();
+  registerReviewCommands({ registerCommand: (name, command) => commands.set(name, command) });
+  const notices: string[] = [];
+
+  captureReviewOutput(
+    `body\n<!-- pi-code-review-graph-json -->\n{bad json\n<!-- /pi-code-review-graph-json -->`,
+  );
+  await commands.get("crg-review-panel")?.handler("", {
+    cwd: process.cwd(),
+    ui: { notify: (message: string) => notices.push(message) },
+    pi: { openEditor: async (_title: string, content: string) => notices.push(content) },
+  });
+
+  expect(notices.join("\n")).toContain("findings: unknown");
 });
 
 test("review context golden snapshot stays stable", async () => {

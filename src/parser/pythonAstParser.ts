@@ -209,6 +209,7 @@ function canRunPython(executable: string): Promise<boolean> {
   return new Promise((resolve) => {
     const child = spawn(executable, ["-c", "import ast, json; print('ok')"], {
       stdio: ["ignore", "ignore", "ignore"],
+      timeout: 5_000,
     });
     child.on("error", () => resolve(false));
     child.on("close", (code) => resolve(code === 0));
@@ -267,6 +268,7 @@ print(json.dumps({'declarations': decls, 'imports': imports, 'calls': calls, 'te
   return new Promise((resolve, reject) => {
     const child = spawn(executable, ["-c", script, filePath], {
       stdio: ["ignore", "pipe", "pipe"],
+      timeout: 10_000,
     });
     let stdout = "";
     let stderr = "";

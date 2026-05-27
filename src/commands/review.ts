@@ -136,8 +136,13 @@ export function captureReviewOutput(message: string): void {
     latestReviewJson = undefined;
     return;
   }
+
   const raw = message.slice(start + JSON_START.length, end).trim();
-  latestReviewJson = JSON.parse(raw);
+  try {
+    latestReviewJson = JSON.parse(raw);
+  } catch {
+    latestReviewJson = undefined;
+  }
 }
 
 async function withStore<T>(
@@ -175,7 +180,23 @@ function parseArgs(args: string): string[] {
     .split(/\s+/u)
     .map((part) => part.trim())
     .filter(Boolean)
-    .filter((part) => !part.startsWith("-"));
+    .filter((part) => !part.startsWith("-"))
+    .map(normalizeFocusPath)
+    .filter((part): part is string => part !== undefined);
+}
+
+function normalizeFocusPath(path: string): string | undefined {
+  const normalized = path.replace(/\\/gu, "/").replace(/^\.\//u, "");
+  if (
+    normalized.length === 0 ||
+    normalized.startsWith("/") ||
+    normalized.startsWith("../") ||
+    normalized.includes("/../") ||
+    normalized.includes("\0")
+  ) {
+    return undefined;
+  }
+  return normalized;
 }
 
 function renderPanel(content: string): string {

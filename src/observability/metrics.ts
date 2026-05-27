@@ -33,7 +33,7 @@ export async function recordMetric(
   repoRoot: string,
   event: Omit<CrgMetricEvent, "timestamp">,
 ): Promise<void> {
-  const metric: CrgMetricEvent = { timestamp: new Date().toISOString(), ...event };
+  const metric: CrgMetricEvent = sanitizeMetric({ timestamp: new Date().toISOString(), ...event });
   const path = getMetricsPath(repoRoot);
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, `${JSON.stringify(metric)}\n`, { flag: "a" });
@@ -81,6 +81,17 @@ export function summarizeMetrics(events: CrgMetricEvent[]): string[] {
           `${event.timestamp} ${event.operation} ${event.status} durationMs=${event.durationMs} filesParsed=${event.filesParsed ?? 0} filesSkipped=${event.filesSkipped ?? 0} nodes=${event.nodes ?? 0} edges=${event.edges ?? 0} contextChars=${event.contextChars ?? 0} truncations=${event.truncationCount ?? 0}${event.error ? ` error=${event.error}` : ""}`,
       ),
   ];
+}
+
+function sanitizeMetric(metric: CrgMetricEvent): CrgMetricEvent {
+  if (!metric.error) return metric;
+  return {
+    ...metric,
+    error: metric.error
+      .replace(/(?:[A-Za-z]:)?(?:\.\.?\/|\/)[^\s"']+/gu, "[path]")
+      .replace(/(SECRET|TOKEN|KEY|PASSWORD)=\S+/giu, "$1=[redacted]")
+      .slice(0, 500),
+  };
 }
 
 function parseMetricLine(line: string): CrgMetricEvent | undefined {
