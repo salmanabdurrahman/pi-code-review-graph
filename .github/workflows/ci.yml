@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  bun:
+    name: Bun check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run lint
+      - run: bun test ./test
+      - run: bun run build
+      - run: npm pack --dry-run --ignore-scripts
+      - name: Upload package dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: pi-code-review-graph-pack-bun
+          path: |
+            dist/**
+            package.json
+            README.md
+            LICENSE
+          if-no-files-found: error
+
+  node:
+    name: Node 22 Pi runtime smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.14.0'
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run lint
+      - run: bun test ./test
+      - run: bun run build
+      - run: node scripts/smoke-node-sqlite.mjs
+      - run: npm pack --dry-run --ignore-scripts
+      - name: Upload package dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: pi-code-review-graph-pack-node22
+          path: |
+            dist/**
+            package.json
+            README.md
+            LICENSE
+          if-no-files-found: error
