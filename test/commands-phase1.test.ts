@@ -28,6 +28,8 @@ test("extension registers phase 1 commands", async () => {
   expect(commands.has("crg-enable")).toBe(true);
   expect(commands.has("crg-disable")).toBe(true);
   expect(commands.has("crg-status")).toBe(true);
+  expect(commands.has("crg-build")).toBe(true);
+  expect(commands.has("crg-update")).toBe(true);
 });
 
 test("/crg-enable creates config and /crg-status reports stats", async () => {

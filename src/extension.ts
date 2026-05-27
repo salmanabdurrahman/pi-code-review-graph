@@ -6,6 +6,7 @@
  * - sets footer status on session start
  * - keeps repo config and SQLite storage local to repo
  */
+import { registerGraphBuildCommands } from "./commands/build";
 import { registerRepoCommands } from "./commands/status";
 
 /** Minimal Pi extension contract required by current phase implementation. */
@@ -32,6 +33,7 @@ interface StatusUI {
 /** Register phase 1 Pi extension skeleton. */
 export default async function codeReviewGraphExtension(pi: ExtensionAPI): Promise<void> {
   registerRepoCommands(pi);
+  registerGraphBuildCommands(pi);
 
   pi.on?.("session_start", async (_event, ctx) => {
     ctx.ui.setStatus?.("crg", "crg: ready");

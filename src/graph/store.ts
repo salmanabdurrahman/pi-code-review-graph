@@ -41,6 +41,12 @@ export interface GraphStats {
   lastUpdatedAt: number | null;
 }
 
+/** File hash/freshness metadata used by build and update commands. */
+export interface GraphFileRecord {
+  fileHash: string | null;
+  updatedAt: number | null;
+}
+
 /** Repository API isolating SQL from command and parser layers. */
 export class GraphStore {
   private readonly upsertNodeStatement;
@@ -50,7 +56,11 @@ export class GraphStore {
   private readonly selectNodesByFileStatement;
   private readonly selectEdgesBySourceStatement;
   private readonly selectEdgesByTargetStatement;
+  private readonly selectFileRecordStatement;
+  private readonly selectDependentsStatement;
   private readonly statsStatement;
+  private readonly upsertMetadataStatement;
+  private readonly selectMetadataStatement;
 
   public constructor(private readonly database: SqliteAdapter) {
     this.upsertNodeStatement = database.prepare(`
@@ -106,12 +116,31 @@ export class GraphStore {
         extra AS extraJson, updated_at AS updatedAt
       FROM edges WHERE target_qualified = ? ORDER BY source_qualified ASC
     `);
+    this.selectFileRecordStatement = database.prepare(`
+      SELECT file_hash AS fileHash, MAX(updated_at) AS updatedAt
+      FROM nodes
+      WHERE file_path = ?
+    `);
+    this.selectDependentsStatement = database.prepare(`
+      SELECT DISTINCT file_path AS filePath
+      FROM edges
+      WHERE kind = 'IMPORTS_FROM' AND target_qualified = ?
+      ORDER BY file_path ASC
+    `);
     this.statsStatement = database.prepare(`
       SELECT
         (SELECT COUNT(*) FROM nodes) AS nodeCount,
         (SELECT COUNT(*) FROM edges) AS edgeCount,
         MAX(updated_at) AS lastUpdatedAt
       FROM nodes
+    `);
+    this.upsertMetadataStatement = database.prepare(`
+      INSERT INTO metadata (key, value)
+      VALUES (?, ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value
+    `);
+    this.selectMetadataStatement = database.prepare(`
+      SELECT value FROM metadata WHERE key = ?
     `);
   }
 
@@ -171,6 +200,39 @@ export class GraphStore {
   /** Return edges where target matches qualified name. */
   public getEdgesByTarget(targetQualified: string): GraphEdgeRecord[] {
     return this.selectEdgesByTargetStatement.all([targetQualified]) as unknown as GraphEdgeRecord[];
+  }
+
+  /** Return latest file hash metadata when file already exists in graph. */
+  public getFileRecord(filePath: string): GraphFileRecord | undefined {
+    const row = this.selectFileRecordStatement.get<{
+      fileHash: string | null;
+      updatedAt: number | null;
+    }>([filePath]);
+    if (!row || row.fileHash === null) {
+      return undefined;
+    }
+
+    return {
+      fileHash: row.fileHash,
+      updatedAt: row.updatedAt === null ? null : Number(row.updatedAt),
+    };
+  }
+
+  /** Return files importing given target file through IMPORTS_FROM edges. */
+  public getDependentFiles(targetFilePath: string): string[] {
+    return this.selectDependentsStatement
+      .all<{ filePath: string }>([targetFilePath])
+      .map((row) => row.filePath);
+  }
+
+  /** Persist small metadata key-value pair. */
+  public setMetadata(key: string, value: string): void {
+    this.upsertMetadataStatement.run([key, value]);
+  }
+
+  /** Read metadata value by key. */
+  public getMetadata(key: string): string | undefined {
+    return this.selectMetadataStatement.get<{ value: string }>([key])?.value;
   }
 
   /** Return aggregate graph stats for status and health checks. */
