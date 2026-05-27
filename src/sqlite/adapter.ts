@@ -5,9 +5,6 @@
  * tiny synchronous subset shared by `node:sqlite` and `bun:sqlite`.
  */
 
-import { createBunSqliteAdapter } from "./bunSqlite";
-import { createNodeSqliteAdapter } from "./nodeSqlite";
-
 export type SqlValue = null | string | number | bigint | Uint8Array;
 export type SqlParams = Record<string, SqlValue> | SqlValue[];
 export type SqlRow = Record<string, unknown>;
@@ -31,10 +28,12 @@ export interface SqliteAdapter {
 /** Open runtime-supported SQLite adapter or throw actionable error. */
 export async function openSqliteAdapter(filename: string): Promise<SqliteAdapter> {
   if (typeof Bun !== "undefined") {
+    const { createBunSqliteAdapter } = await import("./bunSqlite");
     return createBunSqliteAdapter(filename);
   }
 
   try {
+    const { createNodeSqliteAdapter } = await import("./nodeSqlite");
     return await createNodeSqliteAdapter(filename);
   } catch (error) {
     throw new Error(
