@@ -1,3 +1,5 @@
+/** Repo config tests verify default merge, persisted enablement, and legacy language compatibility. */
+
 import { expect, test } from "bun:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

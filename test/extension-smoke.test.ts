@@ -1,3 +1,5 @@
+/** Extension smoke tests verify registration works in minimal Pi-like hosts. */
+
 import { expect, test } from "bun:test";
 import extension from "../index";
 

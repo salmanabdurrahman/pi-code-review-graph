@@ -1,3 +1,5 @@
+/** Graph maintenance tests cover lock recovery, freshness metadata, and DB backup behavior. */
+
 import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

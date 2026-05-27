@@ -1,3 +1,5 @@
+/** Schema and store tests verify SQLite migrations, FTS search, and repository transactions. */
+
 import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

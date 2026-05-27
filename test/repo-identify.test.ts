@@ -1,3 +1,5 @@
+/** Repo identity tests verify stable git and non-git root detection. */
+
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";

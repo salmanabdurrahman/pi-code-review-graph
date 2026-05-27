@@ -1,3 +1,5 @@
+/** Build-output tests verify published dist contains runtime files only. */
+
 import { expect, test } from "bun:test";
 import { access, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
