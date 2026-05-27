@@ -118,6 +118,57 @@ test("review context stays bounded and prompt contains JSON contract", async () 
   expect(prompt).toContain("Do not edit files");
 });
 
+test("review context golden snapshot stays stable", async () => {
+  const store = await createStore();
+  store.storeFileBatch(
+    "src/auth-api.ts",
+    [
+      node("src/auth-api.ts", "File", "src/auth-api.ts", 1, 8),
+      node("src/auth-api.ts::login", "Function", "src/auth-api.ts", 2, 7),
+    ],
+    [edge("CALLS", "src/auth-api.ts::login", "src/db.ts::save", "src/auth-api.ts")],
+  );
+  const changedNode = store
+    .getNodesByFile("src/auth-api.ts")
+    .find((item) => item.qualifiedName.endsWith("::login"));
+  if (!changedNode) throw new Error("fixture changed node missing");
+  const impact = getImpactRadius(store, [changedNode], {
+    maxDepth: 1,
+    maxNodes: 10,
+  });
+  const risks = scoreRisks(store, impact.impactedNodes);
+  const prompt = buildReviewPrompt({
+    diff: [{ path: "src/auth-api.ts", status: "modified", ranges: [{ start: 3, end: 3 }] }],
+    impact,
+    risks,
+    savings: {
+      baselineChars: 400,
+      contextChars: 120,
+      baselineTokens: 100,
+      contextTokens: 30,
+      savedTokens: 70,
+      savedPercent: 70,
+    },
+    warnings: ["fixture warning"],
+    text: [
+      "# pi-code-review-graph context",
+      "- tokenSavings: baseline≈100 tokens, context≈30 tokens, saved≈70 tokens (70%)",
+      "- warnings: fixture warning",
+      "- changedFiles: src/auth-api.ts",
+      "- changedNodes: src/auth-api.ts::login",
+      "- impactedFiles: src/auth-api.ts, src/db.ts",
+      "- testFiles: none",
+      "## top risks",
+      "- medium 0.65 src/auth-api.ts::login: no direct test coverage, security/API surface",
+      "## connecting edges",
+      "- CALLS src/auth-api.ts::login -> src/db.ts::save",
+    ].join("\n"),
+    truncated: false,
+  });
+
+  expect(prompt).toMatchSnapshot();
+});
+
 async function createStore(): Promise<GraphStore> {
   const adapter = await openSqliteAdapter(":memory:");
   initializeGraphSchema(adapter);

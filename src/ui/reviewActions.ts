@@ -2,10 +2,13 @@
  * Interactive review finding actions for latest CRG review output.
  */
 
+import { appendReviewFeedback } from "../review/feedback";
+
 type NotifyLevel = "info" | "error" | "warn" | "success";
 
 /** Minimal UI surface needed to open review action selector. */
 export interface ReviewActionsUiContext {
+  cwd?: string;
   ui: {
     notify(message: string, level: NotifyLevel): void;
     custom?<T>(factory: (...args: any[]) => unknown, options?: unknown): Promise<T>;
@@ -18,6 +21,7 @@ export interface ReviewActionFinding {
   severity?: string;
   title?: string;
   file?: string;
+  type?: string;
 }
 
 /** Open SelectList to mark latest review findings as useful/false-positive/queued. */
@@ -66,6 +70,7 @@ export async function openReviewActionsUi(
     (_tui: { requestRender(): void }, _theme: unknown, _kb: unknown, done: () => void) => {
       const list = new SelectList(items, Math.min(12, items.length), getSelectListTheme());
       list.onSelect = (item: { value: string; label: string }) => {
+        void recordAction(ctx, findings, item.value);
         ctx.ui.notify(`CRG review action recorded: ${item.value}`, "success");
         done();
       };
@@ -73,6 +78,32 @@ export async function openReviewActionsUi(
       return list;
     },
   );
+}
+
+async function recordAction(
+  ctx: ReviewActionsUiContext,
+  findings: ReviewActionFinding[],
+  value: string,
+): Promise<void> {
+  if (!ctx.cwd) return;
+  const [findingId, action] = value.split(":") as [
+    string,
+    "useful" | "false-positive" | "queue-fix",
+  ];
+  const finding = findings.find(
+    (candidate, index) => (candidate.id ?? `finding-${index + 1}`) === findingId,
+  );
+  await appendReviewFeedback(ctx.cwd, {
+    findingId,
+    action,
+    severity: finding?.severity,
+    type: finding?.type,
+    file: finding?.file,
+    title: finding?.title,
+    createdAt: new Date().toISOString(),
+  }).catch((error) => {
+    ctx.ui.notify(`CRG feedback record failed: ${(error as Error).message}`, "warn");
+  });
 }
 
 function formatFindingActionsFallback(findings: ReviewActionFinding[]): string {

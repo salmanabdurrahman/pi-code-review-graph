@@ -6,6 +6,7 @@ import { initializeGraphSchema } from "../graph/schema";
 import { GraphStore } from "../graph/store";
 import { loadRepoConfig } from "../repo/config";
 import { identifyRepo } from "../repo/identify";
+import { readReviewFeedback, summarizeReviewFeedback } from "../review/feedback";
 import { openSqliteAdapter } from "../sqlite/adapter";
 import { openReviewActionsUi } from "../ui/reviewActions";
 import type { CrgCommandContext } from "./status";
@@ -74,6 +75,25 @@ export function registerReviewCommands(pi: {
           }>)
         : [];
       await openReviewActionsUi(ctx, findings);
+    },
+  });
+
+  pi.registerCommand("crg-review-feedback", {
+    description: "Show local CRG review feedback summary.",
+    handler: async (_args, ctx) => {
+      const identity = await identifyRepo(ctx.cwd);
+      const report = summarizeReviewFeedback(await readReviewFeedback(identity.repoRoot));
+      ctx.ui.notify(
+        [
+          "CRG review feedback summary",
+          `total: ${report.total}`,
+          `byAction: ${JSON.stringify(report.byAction)}`,
+          `byType: ${JSON.stringify(report.byType)}`,
+          `bySeverity: ${JSON.stringify(report.bySeverity)}`,
+          "note: feedback is local-only and not injected into prompts automatically.",
+        ].join("\n"),
+        "info",
+      );
     },
   });
 

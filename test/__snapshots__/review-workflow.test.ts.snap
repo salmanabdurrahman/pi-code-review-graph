@@ -1,0 +1,27 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`review context golden snapshot stays stable 1`] = `
+"You are running /crg-review.
+Act as strict senior pre-merge reviewer. Do not edit files in this pass.
+Focus: changed files.
+Review changed files with graph context below.
+Check correctness, security, tests, maintainability, performance, docs.
+Prioritize concrete issues with file/line evidence. Avoid style-only noise.
+
+# pi-code-review-graph context
+- tokenSavings: baseline≈100 tokens, context≈30 tokens, saved≈70 tokens (70%)
+- warnings: fixture warning
+- changedFiles: src/auth-api.ts
+- changedNodes: src/auth-api.ts::login
+- impactedFiles: src/auth-api.ts, src/db.ts
+- testFiles: none
+## top risks
+- medium 0.65 src/auth-api.ts::login: no direct test coverage, security/API surface
+## connecting edges
+- CALLS src/auth-api.ts::login -> src/db.ts::save
+
+Finish with JSON between exact markers:
+<!-- pi-code-review-graph-json -->
+{"findings":[],"readinessScore":0}
+<!-- /pi-code-review-graph-json -->"
+`;
