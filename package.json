@@ -1,0 +1,53 @@
+{
+  "name": "pi-code-review-graph",
+  "version": "0.1.0",
+  "description": "Graph-aware local code review package for Pi.",
+  "type": "module",
+  "private": false,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/salmanabdurrahman/pi-code-review-graph.git"
+  },
+  "homepage": "https://github.com/salmanabdurrahman/pi-code-review-graph#readme",
+  "bugs": {
+    "url": "https://github.com/salmanabdurrahman/pi-code-review-graph/issues"
+  },
+  "keywords": [
+    "pi-package",
+    "pi",
+    "code-review",
+    "knowledge-graph"
+  ],
+  "module": "index.ts",
+  "pi": {
+    "extensions": [
+      "./dist/index.ts"
+    ]
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "package.json"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "bun test ./test",
+    "check": "bun run typecheck && bun run lint && bun test ./test",
+    "build": "bun scripts/build-package.ts",
+    "pack:dry-run": "bun run build && npm pack --dry-run --ignore-scripts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.4.15",
+    "@types/bun": "latest",
+    "typescript": "^5.9.3"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
+    "typebox": "*"
+  }
+}
