@@ -2,6 +2,7 @@
 
 import { stat } from "node:fs/promises";
 import { getImpactRadius, type ImpactResult, mapChangedRangesToNodes } from "../graph/impact";
+import { getPackageDependencyStats, type PackageDependencyStats } from "../graph/packages";
 import { type RiskScore, scoreRisks } from "../graph/risk";
 import type { GraphStore } from "../graph/store";
 import type { CrgConfig } from "../repo/config";
@@ -17,6 +18,7 @@ export interface ReviewContext {
   diff: DiffFileChange[];
   impact: ImpactResult;
   risks: RiskScore[];
+  packages: PackageDependencyStats[];
   savings: TokenSavingsEstimate;
   warnings: string[];
   text: string;
@@ -41,6 +43,7 @@ export async function buildReviewContext(args: {
     maxNodes: args.config.maxImpactNodes,
   });
   const risks = scoreRisks(args.store, impact.impactedNodes).slice(0, 25);
+  const packages = getAffectedPackageStats(args.store, impact.impactedFiles);
   const baselineChars = await estimateBaselineChars(
     args.repoRoot,
     focusedDiff.map((change) => change.path),
@@ -52,12 +55,20 @@ export async function buildReviewContext(args: {
     warnings.push("No changed graph nodes found. Graph may be stale; run /crg-build.");
   if (impact.truncated) warnings.push("Impact radius truncated by maxImpactNodes.");
 
-  const raw = renderReviewContext({ diff: focusedDiff, impact, risks, warnings, savingsLine: "" });
+  const raw = renderReviewContext({
+    diff: focusedDiff,
+    impact,
+    risks,
+    packages,
+    warnings,
+    savingsLine: "",
+  });
   const savings = estimateTokenSavings(baselineChars, raw.length);
   const full = renderReviewContext({
     diff: focusedDiff,
     impact,
     risks,
+    packages,
     warnings,
     savingsLine: formatTokenSavings(savings),
   });
@@ -70,6 +81,7 @@ export async function buildReviewContext(args: {
     diff: focusedDiff,
     impact,
     risks,
+    packages,
     savings,
     warnings,
     text: truncatedText,
@@ -100,6 +112,7 @@ function renderReviewContext(args: {
   diff: DiffFileChange[];
   impact: ImpactResult;
   risks: RiskScore[];
+  packages: PackageDependencyStats[];
   warnings: string[];
   savingsLine: string;
 }): string {
@@ -111,12 +124,20 @@ function renderReviewContext(args: {
     `- changedNodes: ${args.impact.changedNodes.map((node) => node.qualifiedName).join(", ") || "none"}`,
     `- impactedFiles: ${args.impact.impactedFiles.join(", ") || "none"}`,
     `- testFiles: ${args.impact.testFiles.join(", ") || "none"}`,
+    `- affectedPackages: ${args.packages.map((pkg) => `${pkg.packageName}(in:${pkg.fanIn},out:${pkg.fanOut})`).join(", ") || "none"}`,
     "## top risks",
     ...args.risks
       .slice(0, 10)
       .map(
         (risk) =>
           `- ${risk.severity} ${risk.score.toFixed(2)} ${risk.node.qualifiedName}: ${risk.reasons.join(", ") || "low signal"}`,
+      ),
+    "## package fan-in/out",
+    ...args.packages
+      .slice(0, 10)
+      .map(
+        (pkg) =>
+          `- ${pkg.packageName}: dependents=${pkg.dependents.join(",") || "none"}; dependencies=${pkg.dependencies.join(",") || "none"}`,
       ),
     "## connecting edges",
     ...args.impact.connectingEdges
@@ -125,6 +146,22 @@ function renderReviewContext(args: {
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+function getAffectedPackageStats(
+  store: GraphStore,
+  impactedFiles: string[],
+): PackageDependencyStats[] {
+  const stats = getPackageDependencyStats(store, 50);
+  if (impactedFiles.length === 0) return stats.slice(0, 10);
+  const affected = stats.filter((pkg) =>
+    impactedFiles.some((file) =>
+      store
+        .getEdgesBySource(`package:${pkg.packageName}`)
+        .some((edge) => edge.kind === "EXPORTS" && edge.targetQualified === file),
+    ),
+  );
+  return (affected.length ? affected : stats).slice(0, 10);
 }
 
 async function estimateBaselineChars(repoRoot: string, paths: string[]): Promise<number> {

@@ -60,6 +60,9 @@ export class GraphStore {
   private readonly selectNodeByQualifiedNameStatement;
   private readonly selectFileRecordStatement;
   private readonly selectDependentsStatement;
+  private readonly selectEdgesByKindStatement;
+  private readonly deletePackageBoundaryNodesStatement;
+  private readonly deletePackageBoundaryEdgesStatement;
   private readonly searchNodesStatement;
   private readonly searchNodesFtsStatement?: ReturnType<SqliteAdapter["prepare"]>;
   private readonly rebuildFtsStatement?: ReturnType<SqliteAdapter["prepare"]>;
@@ -139,6 +142,18 @@ export class GraphStore {
       WHERE kind = 'IMPORTS_FROM' AND target_qualified = ?
       ORDER BY file_path ASC
     `);
+    this.selectEdgesByKindStatement = database.prepare(`
+      SELECT kind, source_qualified AS sourceQualified, target_qualified AS targetQualified,
+        file_path AS filePath, line, confidence, confidence_tier AS confidenceTier,
+        extra AS extraJson, updated_at AS updatedAt
+      FROM edges WHERE kind = ? ORDER BY source_qualified ASC, target_qualified ASC
+    `);
+    this.deletePackageBoundaryNodesStatement = database.prepare(
+      "DELETE FROM nodes WHERE kind = 'Package'",
+    );
+    this.deletePackageBoundaryEdgesStatement = database.prepare(
+      "DELETE FROM edges WHERE kind = 'DEPENDS_ON' OR (kind = 'EXPORTS' AND source_qualified LIKE 'package:%')",
+    );
     this.searchNodesStatement = database.prepare(`
       SELECT kind, name, qualified_name AS qualifiedName, file_path AS filePath,
         line_start AS lineStart, line_end AS lineEnd, language, parent_name AS parentName,
@@ -274,6 +289,19 @@ export class GraphStore {
     return this.selectDependentsStatement
       .all<{ filePath: string }>([targetFilePath])
       .map((row) => row.filePath);
+  }
+
+  /** Clear derived package boundary nodes and edges before recomputing monorepo graph. */
+  public clearPackageBoundaryData(): void {
+    this.database.transaction(() => {
+      this.deletePackageBoundaryEdgesStatement.run();
+      this.deletePackageBoundaryNodesStatement.run();
+    });
+  }
+
+  /** Return edges of one kind for bounded graph-derived aggregations. */
+  public getEdgesByKind(kind: string): GraphEdgeRecord[] {
+    return this.selectEdgesByKindStatement.all([kind]) as unknown as GraphEdgeRecord[];
   }
 
   /** Search nodes by symbol name, qualified name, file path, params, or return type. */

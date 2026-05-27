@@ -55,6 +55,10 @@ export function scoreNodeRisk(store: GraphStore, node: GraphNodeRecord): RiskSco
     score += 0.15;
     reasons.push("route/API entrypoint keyword");
   }
+  if (isPublicPackageEntrypoint(store, node)) {
+    score += 0.25;
+    reasons.push("public package entrypoint");
+  }
   if (
     hasCrossPackageRelationship(
       node.filePath,
@@ -72,6 +76,12 @@ export function scoreNodeRisk(store: GraphStore, node: GraphNodeRecord): RiskSco
     severity: capped >= 0.8 ? "high" : capped >= 0.5 ? "medium" : "low",
     reasons,
   };
+}
+
+function isPublicPackageEntrypoint(store: GraphStore, node: GraphNodeRecord): boolean {
+  return store
+    .getEdgesByTarget(node.filePath)
+    .some((edge) => edge.kind === "EXPORTS" && edge.sourceQualified.startsWith("package:"));
 }
 
 function hasCrossPackageRelationship(filePath: string, relatedFiles: string[]): boolean {

@@ -15,8 +15,10 @@ Prioritize concrete issues with file/line evidence. Avoid style-only noise.
 - changedNodes: src/auth-api.ts::login
 - impactedFiles: src/auth-api.ts, src/db.ts
 - testFiles: none
+- affectedPackages: none
 ## top risks
 - medium 0.65 src/auth-api.ts::login: no direct test coverage, security/API surface
+## package fan-in/out
 ## connecting edges
 - CALLS src/auth-api.ts::login -> src/db.ts::save
 

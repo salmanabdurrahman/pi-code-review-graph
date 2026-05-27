@@ -141,6 +141,7 @@ test("review context golden snapshot stays stable", async () => {
     diff: [{ path: "src/auth-api.ts", status: "modified", ranges: [{ start: 3, end: 3 }] }],
     impact,
     risks,
+    packages: [],
     savings: {
       baselineChars: 400,
       contextChars: 120,
@@ -158,8 +159,10 @@ test("review context golden snapshot stays stable", async () => {
       "- changedNodes: src/auth-api.ts::login",
       "- impactedFiles: src/auth-api.ts, src/db.ts",
       "- testFiles: none",
+      "- affectedPackages: none",
       "## top risks",
       "- medium 0.65 src/auth-api.ts::login: no direct test coverage, security/API surface",
+      "## package fan-in/out",
       "## connecting edges",
       "- CALLS src/auth-api.ts::login -> src/db.ts::save",
     ].join("\n"),

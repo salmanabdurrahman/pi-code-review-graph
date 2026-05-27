@@ -9,6 +9,7 @@ import {
   finishIndexingSession,
   persistFreshnessState,
 } from "../graph/maintenance";
+import { rebuildPackageBoundaryGraph } from "../graph/packages";
 import { initializeGraphSchema } from "../graph/schema";
 import { GraphStore } from "../graph/store";
 import { createTypeScriptParserContext, parseTypeScriptFile } from "../parser/typescriptParser";
@@ -133,6 +134,8 @@ export async function buildGraphForContext(
       result.nodeCount += parsed.nodes.length;
       result.edgeCount += parsed.edges.length;
     }
+
+    await rebuildPackageBoundaryGraph(identity.repoRoot, store);
 
     if (mode === "incremental") {
       for (const changedPath of incrementalPlan.changedPaths) {
