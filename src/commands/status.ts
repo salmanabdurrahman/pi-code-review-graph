@@ -21,13 +21,19 @@ import { openSqliteAdapter } from "../sqlite/adapter";
 import { openSettingsUi } from "../ui/settings";
 
 /** Command execution context exposed to CRG commands by Pi runtime. */
+export type CrgNotifyLevel = "info" | "warning" | "error";
+
 export interface CrgCommandContext {
   cwd: string;
+  hasUI?: boolean;
+  waitForIdle?(): Promise<void>;
+  isIdle?(): boolean;
   /** UI helpers used for lightweight status and notification feedback. */
   ui: {
-    notify(message: string, level: "info" | "error" | "warn" | "success"): void;
-    setStatus?(key: string, value: string): void;
+    notify(message: string, level: CrgNotifyLevel): void;
+    setStatus?(key: string, value: string | undefined): void;
     setWidget?(key: string, content: string[] | undefined): void;
+    editor?(title: string, content: string): void | Promise<void>;
   };
 }
 
@@ -63,7 +69,7 @@ export function registerRepoCommands(pi: {
           `configPath: ${configResult.path}`,
           `dbPath: ${dbPath}`,
         ].join("\n"),
-        "success",
+        "info",
       );
     },
   });
@@ -85,7 +91,7 @@ export function registerRepoCommands(pi: {
       const loaded = await loadRepoConfig(identity.repoRoot);
       await openSettingsUi(ctx, loaded.config, async (nextConfig) => {
         await writeRepoConfig(identity.repoRoot, nextConfig);
-        ctx.ui.notify("CRG settings saved. Run /crg-build if status becomes stale.", "success");
+        ctx.ui.notify("CRG settings saved. Run /crg-build if status becomes stale.", "info");
       });
     },
   });
@@ -101,7 +107,7 @@ export function registerRepoCommands(pi: {
         store.rebuildSearchIndex();
         ctx.ui.notify(
           `CRG search index rebuilt. fts5Available: ${store.getMetadata("fts5_available") === "true"}`,
-          "success",
+          "info",
         );
       } finally {
         adapter.close();

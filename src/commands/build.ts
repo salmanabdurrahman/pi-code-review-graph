@@ -44,7 +44,7 @@ export function registerGraphBuildCommands(pi: {
     handler: async (_args, ctx) => {
       const result = await buildGraphForContext(ctx, "full");
       ctx.ui.setStatus?.("crg", "crg: enabled");
-      ctx.ui.notify(formatBuildResult("CRG build complete.", result), "success");
+      ctx.ui.notify(formatBuildResult("CRG build complete.", result), "info");
     },
   });
 
@@ -53,7 +53,7 @@ export function registerGraphBuildCommands(pi: {
     handler: async (_args, ctx) => {
       const result = await debounceIncrementalUpdate(ctx);
       ctx.ui.setStatus?.("crg", "crg: enabled");
-      ctx.ui.notify(formatBuildResult("CRG update complete.", result), "success");
+      ctx.ui.notify(formatBuildResult("CRG update complete.", result), "info");
     },
   });
 }

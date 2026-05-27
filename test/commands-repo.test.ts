@@ -17,7 +17,7 @@ async function writeRepoFile(root: string, path: string, content: string): Promi
 }
 
 type MockUI = {
-  notify(message: string, level: "info" | "error" | "warn" | "success"): void;
+  notify(message: string, level: "info" | "error" | "warning"): void;
   setStatus?(key: string, value: string): void;
 };
 

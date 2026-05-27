@@ -19,10 +19,10 @@ let latestReviewMarkdown: string | undefined;
 let latestReviewJson: unknown;
 
 interface ReviewCommandContext extends CrgCommandContext {
-  pi?: {
-    sendUserMessage?(message: string): void | Promise<void>;
-    openEditor?(title: string, content: string): void | Promise<void>;
-  };
+  sendUserMessage?(
+    message: string,
+    options?: { deliverAs?: "steer" | "followUp" },
+  ): void | Promise<void>;
 }
 
 /** Register impact and review commands. */
@@ -57,7 +57,7 @@ export function registerReviewCommands(pi: {
         );
         const prompt = buildReviewPrompt(result, args.trim());
         latestReviewMarkdown = prompt;
-        await ctx.pi?.sendUserMessage?.(prompt);
+        await deliverReviewPrompt(ctx, prompt);
         await recordMetric(identity.repoRoot, {
           operation: "review",
           status: "success",
@@ -67,7 +67,7 @@ export function registerReviewCommands(pi: {
         });
         ctx.ui.notify(
           "CRG review prompt queued. Assistant response should include JSON markers.",
-          "success",
+          "info",
         );
       } catch (error) {
         await recordMetric(identity.repoRoot, {
@@ -121,10 +121,24 @@ export function registerReviewCommands(pi: {
     description: "Open latest graph-aware review report.",
     handler: async (_args, ctx) => {
       const content = latestReviewMarkdown ?? "No latest CRG review. Run /crg-review first.";
-      await ctx.pi?.openEditor?.("pi-code-review-graph review", renderPanel(content));
-      ctx.ui.notify(renderPanel(content), "info");
+      const panel = renderPanel(content);
+      if (ctx.hasUI !== false && typeof ctx.ui.editor === "function") {
+        await ctx.ui.editor("pi-code-review-graph review", panel);
+        return;
+      }
+      ctx.ui.notify(panel, "info");
     },
   });
+}
+
+/** Deliver review prompt through Pi-supported user-message queue semantics. */
+async function deliverReviewPrompt(ctx: ReviewCommandContext, prompt: string): Promise<void> {
+  if (typeof ctx.waitForIdle === "function") await ctx.waitForIdle();
+  if (typeof ctx.sendUserMessage !== "function") {
+    throw new Error("CRG review cannot queue prompt: Pi sendUserMessage API unavailable.");
+  }
+  const busy = typeof ctx.isIdle === "function" ? !ctx.isIdle() : false;
+  await ctx.sendUserMessage(prompt, busy ? { deliverAs: "followUp" } : undefined);
 }
 
 /** Parse assistant text for review JSON markers and store latest report. */

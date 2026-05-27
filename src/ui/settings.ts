@@ -4,7 +4,7 @@
 
 import type { CrgConfig } from "../repo/config";
 
-type NotifyLevel = "info" | "error" | "warn" | "success";
+type NotifyLevel = "info" | "warning" | "error";
 
 /** Minimal UI surface needed to open the settings panel. */
 export interface CrgSettingsUiContext {

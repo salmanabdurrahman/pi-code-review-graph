@@ -147,7 +147,7 @@ test("build and update commands index repo and refresh dependents", async () => 
   >();
 
   type MockUI = {
-    notify(message: string, level: "info" | "error" | "warn" | "success"): void;
+    notify(message: string, level: "info" | "error" | "warning"): void;
     setStatus?(key: string, value: string): void;
   };
 

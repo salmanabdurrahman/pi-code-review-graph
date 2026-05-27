@@ -47,6 +47,38 @@ test("extension factory registers /crg-status and session status hook", async ()
   ]);
 });
 
+test("message_end assistant hook captures structured review output", async () => {
+  const handlers = new Map<string, (event: unknown, ctx: any) => void | Promise<void>>();
+  await extension({
+    registerCommand: () => undefined,
+    registerTool: () => undefined,
+    on: (event, handler) => handlers.set(event, handler),
+  });
+
+  const notices: Array<{ message: string; level: string }> = [];
+  await handlers.get("message_end")?.(
+    {
+      message: {
+        role: "assistant",
+        content: [
+          {
+            type: "text",
+            text: '<!-- pi-code-review-graph-json -->\n{"findings":[],"readinessScore":100}\n<!-- /pi-code-review-graph-json -->',
+          },
+        ],
+      },
+    },
+    {
+      hasUI: true,
+      ui: { notify: (message: string, level: string) => notices.push({ message, level }) },
+    },
+  );
+
+  expect(notices).toEqual([
+    { message: "CRG structured review captured. Run /crg-review-panel to inspect.", level: "info" },
+  ]);
+});
+
 test("/crg-status reports disabled repo when config missing", async () => {
   const commands = new Map<
     string,
@@ -86,6 +118,6 @@ test("/crg-status reports disabled repo when config missing", async () => {
 });
 
 type MockUI = {
-  notify(message: string, level: "info" | "error" | "warn" | "success"): void;
+  notify(message: string, level: "info" | "error" | "warning"): void;
   setStatus?(key: string, value: string): void;
 };

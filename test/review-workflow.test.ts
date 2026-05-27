@@ -119,6 +119,62 @@ test("review context stays bounded and prompt contains JSON contract", async () 
   expect(prompt).toContain("Do not edit files");
 });
 
+test("review command queues prompt through Pi sendUserMessage and opens panel editor", async () => {
+  const repoRoot = await mkdtemp(join(tmpdir(), "crg-review-command-"));
+  await $`git init`.cwd(repoRoot).quiet();
+  await mkdir(join(repoRoot, ".pi/code-review-graph"), { recursive: true });
+  await mkdir(join(repoRoot, "src"), { recursive: true });
+  await writeFile(
+    join(repoRoot, ".pi/code-review-graph.json"),
+    JSON.stringify({ ...DEFAULT_CONFIG, enabled: true }),
+  );
+  await writeFile(join(repoRoot, "src/auth.ts"), "export function login() {\n  return true;\n}\n");
+  await $`git add src/auth.ts`.cwd(repoRoot).quiet();
+  await $`git -c user.email=a@b.test -c user.name=test commit -m init`.cwd(repoRoot).quiet();
+  await writeFile(join(repoRoot, "src/auth.ts"), "export function login() {\n  return false;\n}\n");
+
+  const adapter = await openSqliteAdapter(join(repoRoot, ".pi/code-review-graph/graph.db"));
+  initializeGraphSchema(adapter);
+  const store = new GraphStore(adapter);
+  store.storeFileBatch(
+    "src/auth.ts",
+    [node("src/auth.ts::login", "Function", "src/auth.ts", 1, 3)],
+    [],
+  );
+  adapter.close();
+
+  const commands = new Map<string, { handler(args: string, ctx: any): Promise<void> }>();
+  registerReviewCommands({ registerCommand: (name, command) => commands.set(name, command) });
+  const sent: Array<{ message: string; options?: unknown }> = [];
+  const editors: string[] = [];
+  const levels: string[] = [];
+
+  await commands.get("crg-review")?.handler("", {
+    cwd: repoRoot,
+    hasUI: true,
+    waitForIdle: async () => undefined,
+    isIdle: () => true,
+    sendUserMessage: async (message: string, options?: unknown) => sent.push({ message, options }),
+    ui: { notify: (_message: string, level: string) => levels.push(level) },
+  });
+  expect(sent[0]?.message).toContain("You are running /crg-review.");
+  expect(sent[0]?.options).toBeUndefined();
+  expect(levels.every((level) => ["info", "warning", "error"].includes(level))).toBe(true);
+
+  captureReviewOutput(
+    'assistant body\n<!-- pi-code-review-graph-json -->\n{"findings":[],"readinessScore":91}\n<!-- /pi-code-review-graph-json -->',
+  );
+  await commands.get("crg-review-panel")?.handler("", {
+    cwd: repoRoot,
+    hasUI: true,
+    ui: {
+      notify: (_message: string, level: string) => levels.push(level),
+      editor: async (_title: string, content: string) => editors.push(content),
+    },
+  });
+  expect(editors[0]).toContain("readinessScore: 91");
+});
+
 test("review panel handles malformed assistant JSON without throwing", async () => {
   const commands = new Map<string, { handler(args: string, ctx: any): Promise<void> }>();
   registerReviewCommands({ registerCommand: (name, command) => commands.set(name, command) });

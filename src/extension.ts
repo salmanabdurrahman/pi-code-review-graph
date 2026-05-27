@@ -26,22 +26,18 @@ interface ExtensionAPI {
     name: string,
     command: {
       description: string;
-      handler(args: string, ctx: { cwd: string; ui: StatusUI; pi?: RuntimePi }): Promise<void>;
+      handler(args: string, ctx: { cwd: string; hasUI?: boolean; ui: StatusUI }): Promise<void>;
     },
   ): void;
   registerTool?(tool: unknown): void;
   on?(event: string, handler: any): void;
 }
 
-interface RuntimePi {
-  sendUserMessage?(message: string): void | Promise<void>;
-  openEditor?(title: string, content: string): void | Promise<void>;
-}
-
 /** Minimal status UI contract used by current command and lifecycle hooks. */
 interface StatusUI {
-  notify?(message: string, level: "info" | "error" | "warn" | "success"): void;
-  setStatus?(key: string, value: string): void;
+  notify?(message: string, level: "info" | "warning" | "error"): void;
+  setStatus?(key: string, value: string | undefined): void;
+  editor?(title: string, content: string): void | Promise<void>;
 }
 
 /** Register Pi extension commands, tools, and lifecycle hooks. */
@@ -51,15 +47,14 @@ export default async function codeReviewGraphExtension(pi: ExtensionAPI): Promis
   registerReviewCommands(pi);
   registerCrgTools(pi);
 
-  pi.on?.("assistant_message", async (event: unknown) => {
-    const message =
-      typeof event === "string"
-        ? event
-        : ((event as { message?: string; content?: string })?.message ??
-          (event as { content?: string })?.content);
-    if (typeof message === "string" && message.includes("pi-code-review-graph-json")) {
-      captureReviewOutput(message);
-    }
+  pi.on?.("message_end", async (event: unknown, ctx: { hasUI?: boolean; ui?: StatusUI }) => {
+    const data = asRecord(event);
+    const message = asRecord(data?.message);
+    if (message?.role !== "assistant") return;
+    const text = extractMessageText(message);
+    if (!text.includes("pi-code-review-graph-json")) return;
+    captureReviewOutput(text);
+    ctx.ui?.notify?.("CRG structured review captured. Run /crg-review-panel to inspect.", "info");
   });
 
   pi.on?.("before_agent_start", async (event: unknown, ctx: { cwd: string; ui?: StatusUI }) => {
@@ -95,7 +90,7 @@ export default async function codeReviewGraphExtension(pi: ExtensionAPI): Promis
     debounceIncrementalUpdate({ cwd: ctx.cwd, ui: createCommandStatusUi(ctx.ui) }).catch(
       (error) => {
         ctx.ui?.setStatus?.("crg", "crg: stale");
-        ctx.ui?.notify?.(`CRG auto-update warning: ${(error as Error).message}`, "warn");
+        ctx.ui?.notify?.(`CRG auto-update warning: ${(error as Error).message}`, "warning");
       },
     );
     return undefined;
@@ -161,8 +156,8 @@ async function readFooterStatus(cwd: string): Promise<string> {
 }
 
 function createCommandStatusUi(ui: StatusUI | undefined): {
-  notify(message: string, level: "info" | "error" | "warn" | "success"): void;
-  setStatus?(key: string, value: string): void;
+  notify(message: string, level: "info" | "warning" | "error"): void;
+  setStatus?(key: string, value: string | undefined): void;
 } {
   return {
     notify: ui?.notify ?? (() => undefined),
@@ -174,6 +169,20 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
+}
+
+function extractMessageText(message: Record<string, unknown>): string {
+  const content = message.content;
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((part) => {
+      if (typeof part === "string") return part;
+      const record = asRecord(part);
+      return typeof record?.text === "string" ? record.text : "";
+    })
+    .filter(Boolean)
+    .join("\n");
 }
 
 function extractTouchedPath(event: Record<string, unknown>): string | undefined {

@@ -4,7 +4,7 @@
 
 import { appendReviewFeedback } from "../review/feedback";
 
-type NotifyLevel = "info" | "error" | "warn" | "success";
+type NotifyLevel = "info" | "warning" | "error";
 
 /** Minimal UI surface needed to open review action selector. */
 export interface ReviewActionsUiContext {
@@ -71,7 +71,7 @@ export async function openReviewActionsUi(
       const list = new SelectList(items, Math.min(12, items.length), getSelectListTheme());
       list.onSelect = (item: { value: string; label: string }) => {
         void recordAction(ctx, findings, item.value);
-        ctx.ui.notify(`CRG review action recorded: ${item.value}`, "success");
+        ctx.ui.notify(`CRG review action recorded: ${item.value}`, "info");
         done();
       };
       list.onCancel = done;
@@ -102,7 +102,7 @@ async function recordAction(
     title: finding?.title,
     createdAt: new Date().toISOString(),
   }).catch((error) => {
-    ctx.ui.notify(`CRG feedback record failed: ${(error as Error).message}`, "warn");
+    ctx.ui.notify(`CRG feedback record failed: ${(error as Error).message}`, "warning");
   });
 }
 
