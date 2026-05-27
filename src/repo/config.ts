@@ -18,10 +18,13 @@ export interface CrgReviewConfig {
 }
 
 /** Repo-local CRG config shape. */
+export type ExperimentalLanguage = "python" | "go" | "rust";
+
 export interface CrgConfig {
   enabled: boolean;
   include: string[];
   exclude: string[];
+  experimentalLanguages: ExperimentalLanguage[];
   maxFileBytes: number;
   maxImpactDepth: number;
   maxImpactNodes: number;
@@ -35,6 +38,7 @@ export interface CrgConfig {
 export const DEFAULT_CONFIG: CrgConfig = {
   enabled: true,
   include: ["**/*"],
+  experimentalLanguages: [],
   exclude: [
     ".git/**",
     "node_modules/**",
@@ -125,6 +129,11 @@ function validateAndMergeConfig(input: unknown, source: string): CrgConfig {
     enabled: asBoolean(value.enabled, `${source}:enabled`, DEFAULT_CONFIG.enabled),
     include: asStringArray(value.include, `${source}:include`, DEFAULT_CONFIG.include),
     exclude: asStringArray(value.exclude, `${source}:exclude`, DEFAULT_CONFIG.exclude),
+    experimentalLanguages: asExperimentalLanguages(
+      value.experimentalLanguages,
+      `${source}:experimentalLanguages`,
+      DEFAULT_CONFIG.experimentalLanguages,
+    ),
     maxFileBytes: asPositiveInteger(
       value.maxFileBytes,
       `${source}:maxFileBytes`,
@@ -204,6 +213,21 @@ function asStringArray(value: unknown, label: string, fallback: string[]): strin
     throw new Error(`Invalid CRG config at ${label}: expected string array.`);
   }
   return [...value];
+}
+
+function asExperimentalLanguages(
+  value: unknown,
+  label: string,
+  fallback: ExperimentalLanguage[],
+): ExperimentalLanguage[] {
+  const languages = asStringArray(value, label, fallback);
+  const allowed = new Set(["python", "go", "rust"]);
+  for (const language of languages) {
+    if (!allowed.has(language)) {
+      throw new Error(`Invalid CRG config at ${label}: unsupported language ${language}.`);
+    }
+  }
+  return languages as ExperimentalLanguage[];
 }
 
 function asPositiveInteger(value: unknown, label: string, fallback: number): number {

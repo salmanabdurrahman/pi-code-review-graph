@@ -1,8 +1,8 @@
 /**
  * File collection and filtering for graph indexing.
  *
- * Current indexer only indexes supported TS/JS source files, skips oversized files,
- * and avoids obvious secret material by default.
+ * Current indexer always indexes supported TS/JS source files. Experimental
+ * Python/Go/Rust files are indexed only when enabled in repo config.
  */
 
 import { spawnSync } from "node:child_process";
@@ -10,7 +10,12 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import type { CrgConfig } from "./config";
 
-const SUPPORTED_SOURCE_PATTERN = /\.[cm]?[jt]sx?$/u;
+const TYPESCRIPT_SOURCE_PATTERN = /\.[cm]?[jt]sx?$/u;
+const EXPERIMENTAL_SOURCE_PATTERNS = {
+  python: /\.py$/u,
+  go: /\.go$/u,
+  rust: /\.rs$/u,
+} as const;
 const DEFAULT_SECRET_PATTERNS = [
   "**/.env",
   "**/.env.*",
@@ -48,7 +53,7 @@ export async function collectRepoSourceFiles(
     if (relativePath.startsWith("../")) {
       continue;
     }
-    if (!SUPPORTED_SOURCE_PATTERN.test(relativePath)) {
+    if (!isSupportedSourcePath(relativePath, config)) {
       continue;
     }
     if (!matchesAny(relativePath, config.include)) {
@@ -116,6 +121,16 @@ export async function collectChangedRepoFiles(repoRoot: string): Promise<string[
   }
 
   return [...changed].sort((left, right) => left.localeCompare(right));
+}
+
+function isSupportedSourcePath(path: string, config: CrgConfig): boolean {
+  if (TYPESCRIPT_SOURCE_PATTERN.test(path)) {
+    return true;
+  }
+
+  return (config.experimentalLanguages ?? []).some((language) =>
+    EXPERIMENTAL_SOURCE_PATTERNS[language].test(path),
+  );
 }
 
 function listGitFiles(repoRoot: string): string[] | undefined {

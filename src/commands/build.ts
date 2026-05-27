@@ -12,7 +12,7 @@ import {
 import { rebuildPackageBoundaryGraph } from "../graph/packages";
 import { initializeGraphSchema } from "../graph/schema";
 import { GraphStore } from "../graph/store";
-import { createTypeScriptParserContext, parseTypeScriptFile } from "../parser/typescriptParser";
+import { createParserRegistry } from "../parser/adapter";
 import { loadRepoConfig } from "../repo/config";
 import {
   collectChangedRepoFiles,
@@ -86,7 +86,7 @@ export async function buildGraphForContext(
     initializeGraphSchema(adapter);
     const store = new GraphStore(adapter);
     const session = acquireIndexingSession(store, mode);
-    const parserContext = await createTypeScriptParserContext(identity.repoRoot);
+    const parserRegistry = await createParserRegistry(identity.repoRoot, loadedConfig.config);
     const allEligibleFiles = await collectRepoSourceFiles(identity.repoRoot, loadedConfig.config);
     const eligibleByPath = new Map(allEligibleFiles.map((file) => [file.relativePath, file]));
     const incrementalPlan =
@@ -128,7 +128,7 @@ export async function buildGraphForContext(
         `file: ${target.file.relativePath}`,
         `parsed: ${result.filesParsed} skipped: ${result.filesSkipped}`,
       ]);
-      const parsed = await parseTypeScriptFile(target.file, parserContext);
+      const parsed = await parserRegistry.parseFile(target.file);
       store.storeFileBatch(target.file.relativePath, parsed.nodes, parsed.edges);
       result.filesParsed += 1;
       result.nodeCount += parsed.nodes.length;
