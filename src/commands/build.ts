@@ -12,6 +12,7 @@ import {
 import { rebuildPackageBoundaryGraph } from "../graph/packages";
 import { initializeGraphSchema } from "../graph/schema";
 import { GraphStore } from "../graph/store";
+import { recordMetric } from "../observability/metrics";
 import { createParserRegistry } from "../parser/adapter";
 import { loadRepoConfig } from "../repo/config";
 import {
@@ -157,6 +158,16 @@ export async function buildGraphForContext(
     );
     finishIndexingSession(store, session, "completed");
     result.durationMs = Date.now() - startedAt;
+    await recordMetric(identity.repoRoot, {
+      operation: mode === "full" ? "build" : "update",
+      status: "success",
+      durationMs: result.durationMs,
+      filesParsed: result.filesParsed,
+      filesSkipped: result.filesSkipped,
+      nodes: result.nodeCount,
+      edges: result.edgeCount,
+      truncationCount: 0,
+    });
     return result;
   } catch (error) {
     try {
@@ -168,6 +179,12 @@ export async function buildGraphForContext(
     } catch {
       // Best-effort recovery marker update must not hide original indexing error.
     }
+    await recordMetric(identity.repoRoot, {
+      operation: mode === "full" ? "build" : "update",
+      status: "error",
+      durationMs: Date.now() - startedAt,
+      error: (error as Error).message,
+    }).catch(() => undefined);
     throw error;
   } finally {
     ctx.ui.setWidget?.("crg-progress", undefined);

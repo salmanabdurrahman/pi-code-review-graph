@@ -4,6 +4,7 @@ import { access } from "node:fs/promises";
 import { buildReviewContext, buildReviewPrompt } from "../context/reviewContext";
 import { initializeGraphSchema } from "../graph/schema";
 import { GraphStore } from "../graph/store";
+import { recordMetric } from "../observability/metrics";
 import { loadRepoConfig } from "../repo/config";
 import { identifyRepo } from "../repo/identify";
 import { readReviewFeedback, summarizeReviewFeedback } from "../review/feedback";
@@ -47,17 +48,36 @@ export function registerReviewCommands(pi: {
   pi.registerCommand("crg-review", {
     description: "Queue graph-aware code review prompt for current changes.",
     handler: async (args, ctx) => {
-      const focusPaths = parseArgs(args);
-      const result = await withStore(ctx, async ({ repoRoot, config, store }) =>
-        buildReviewContext({ repoRoot, config, store, focusPaths }),
-      );
-      const prompt = buildReviewPrompt(result, args.trim());
-      latestReviewMarkdown = prompt;
-      await ctx.pi?.sendUserMessage?.(prompt);
-      ctx.ui.notify(
-        "CRG review prompt queued. Assistant response should include JSON markers.",
-        "success",
-      );
+      const startedAt = Date.now();
+      const identity = await identifyRepo(ctx.cwd);
+      try {
+        const focusPaths = parseArgs(args);
+        const result = await withStore(ctx, async ({ repoRoot, config, store }) =>
+          buildReviewContext({ repoRoot, config, store, focusPaths }),
+        );
+        const prompt = buildReviewPrompt(result, args.trim());
+        latestReviewMarkdown = prompt;
+        await ctx.pi?.sendUserMessage?.(prompt);
+        await recordMetric(identity.repoRoot, {
+          operation: "review",
+          status: "success",
+          durationMs: Date.now() - startedAt,
+          contextChars: result.text.length,
+          truncationCount: result.truncated ? 1 : 0,
+        });
+        ctx.ui.notify(
+          "CRG review prompt queued. Assistant response should include JSON markers.",
+          "success",
+        );
+      } catch (error) {
+        await recordMetric(identity.repoRoot, {
+          operation: "review",
+          status: "error",
+          durationMs: Date.now() - startedAt,
+          error: (error as Error).message,
+        }).catch(() => undefined);
+        throw error;
+      }
     },
   });
 

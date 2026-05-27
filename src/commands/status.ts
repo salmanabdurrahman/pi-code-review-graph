@@ -9,6 +9,7 @@ import {
 } from "../graph/maintenance";
 import { initializeGraphSchema } from "../graph/schema";
 import { GraphStore } from "../graph/store";
+import { readRecentMetrics, summarizeMetrics } from "../observability/metrics";
 import {
   disableRepoConfig,
   enableRepoConfig,
@@ -110,7 +111,7 @@ export function registerRepoCommands(pi: {
 
   pi.registerCommand("crg-status", {
     description: "Show code review graph status for current repo.",
-    handler: async (_args, ctx) => {
+    handler: async (args, ctx) => {
       const identity = await identifyRepo(ctx.cwd);
       const loadedConfig = await loadRepoConfig(identity.repoRoot);
       const dbPath = getDatabasePath(identity.repoRoot);
@@ -130,6 +131,9 @@ export function registerRepoCommands(pi: {
             : "enabled"
           : "disabled";
       ctx.ui.setStatus?.("crg", `crg: ${statusLabel}`);
+      const metricsLines = args.includes("--metrics")
+        ? summarizeMetrics(await readRecentMetrics(identity.repoRoot, 50))
+        : [];
       ctx.ui.notify(
         [
           `crg: ${statusLabel}`,
@@ -145,6 +149,7 @@ export function registerRepoCommands(pi: {
           `staleReasons: ${details.freshness?.reasons.join(", ") || "none"}`,
           `indexing: ${details.indexing ? `${details.indexing.status} pid=${details.indexing.pid} mode=${details.indexing.mode}` : "none"}`,
           `fts5Available: ${details.fts5Available}`,
+          ...metricsLines,
         ].join("\n"),
         "info",
       );
