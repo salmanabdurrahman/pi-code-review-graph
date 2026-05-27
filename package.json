@@ -37,6 +37,7 @@
     "format": "biome check --write .",
     "test": "bun test ./test",
     "check": "bun run typecheck && bun run lint && bun test ./test",
+    "smoke:node-sqlite": "node scripts/smoke-node-sqlite.mjs",
     "build": "bun scripts/build-package.ts",
     "pack:dry-run": "bun run build && npm pack --dry-run --ignore-scripts"
   },
