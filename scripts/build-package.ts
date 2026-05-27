@@ -14,7 +14,7 @@ const ROOT_DIR = process.cwd();
 const DIST_DIR = join(ROOT_DIR, "dist");
 const scriptPath = fileURLToPath(import.meta.url);
 const COPY_ROOTS = ["index.ts", "src"] as const;
-const SKIP_SEGMENTS = new Set(["__tests__", "__fixtures__", "fixtures"]);
+const SKIP_SEGMENTS = new Set(["__tests__", "__fixtures__", "fixtures", "benchmark"]);
 const SKIP_FILE_PATTERNS = [/\.test\.[cm]?[jt]sx?$/u, /\.spec\.[cm]?[jt]sx?$/u];
 
 /**

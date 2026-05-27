@@ -40,7 +40,7 @@ interface RuntimePi {
 
 /** Minimal status UI contract used by current command and lifecycle hooks. */
 interface StatusUI {
-  notify(message: string, level: "info" | "error" | "warn" | "success"): void;
+  notify?(message: string, level: "info" | "error" | "warn" | "success"): void;
   setStatus?(key: string, value: string): void;
 }
 
@@ -62,13 +62,13 @@ export default async function codeReviewGraphExtension(pi: ExtensionAPI): Promis
     }
   });
 
-  pi.on?.("before_agent_start", async (event: unknown, ctx: { cwd: string; ui: StatusUI }) => {
+  pi.on?.("before_agent_start", async (event: unknown, ctx: { cwd: string; ui?: StatusUI }) => {
     const data = asRecord(event);
     const prompt = typeof data?.prompt === "string" ? data.prompt : "";
     if (!CONTEXT_PROMPT_PATTERN.test(prompt)) return undefined;
 
     const context = await buildInjectedContext(ctx).catch((error) => {
-      ctx.ui.setStatus?.("crg", "crg: stale");
+      ctx.ui?.setStatus?.("crg", "crg: stale");
       return `# pi-code-review-graph\n- warning: graph context unavailable: ${(error as Error).message}`;
     });
     if (!context) return undefined;
@@ -82,7 +82,7 @@ export default async function codeReviewGraphExtension(pi: ExtensionAPI): Promis
     };
   });
 
-  pi.on?.("tool_result", async (event: unknown, ctx: { cwd: string; ui: StatusUI }) => {
+  pi.on?.("tool_result", async (event: unknown, ctx: { cwd: string; ui?: StatusUI }) => {
     const data = asRecord(event);
     if (data?.toolName !== "edit" && data?.toolName !== "write") return undefined;
     if (data.isError === true) return undefined;
@@ -91,24 +91,26 @@ export default async function codeReviewGraphExtension(pi: ExtensionAPI): Promis
     if (!enabled) return undefined;
 
     const touchedPath = extractTouchedPath(data);
-    ctx.ui.setStatus?.("crg", touchedPath ? `crg: updating ${touchedPath}` : "crg: updating");
-    debounceIncrementalUpdate(ctx).catch((error) => {
-      ctx.ui.setStatus?.("crg", "crg: stale");
-      ctx.ui.notify(`CRG auto-update warning: ${(error as Error).message}`, "warn");
-    });
+    ctx.ui?.setStatus?.("crg", touchedPath ? `crg: updating ${touchedPath}` : "crg: updating");
+    debounceIncrementalUpdate({ cwd: ctx.cwd, ui: createCommandStatusUi(ctx.ui) }).catch(
+      (error) => {
+        ctx.ui?.setStatus?.("crg", "crg: stale");
+        ctx.ui?.notify?.(`CRG auto-update warning: ${(error as Error).message}`, "warn");
+      },
+    );
     return undefined;
   });
 
-  pi.on?.("session_start", async (_event: unknown, ctx: { cwd: string; ui: StatusUI }) => {
+  pi.on?.("session_start", async (_event: unknown, ctx: { cwd: string; ui?: StatusUI }) => {
     const status = await readFooterStatus(ctx.cwd).catch(() => "ready");
-    ctx.ui.setStatus?.("crg", `crg: ${status}`);
-    ctx.ui.notify("pi-code-review-graph loaded. Use /crg-enable or /crg-status.", "info");
+    ctx.ui?.setStatus?.("crg", `crg: ${status}`);
+    ctx.ui?.notify?.("pi-code-review-graph loaded. Use /crg-enable or /crg-status.", "info");
   });
 }
 
 async function buildInjectedContext(ctx: {
   cwd: string;
-  ui: StatusUI;
+  ui?: StatusUI;
 }): Promise<string | undefined> {
   const identity = await identifyRepo(ctx.cwd);
   const loaded = await loadRepoConfig(identity.repoRoot);
@@ -156,6 +158,16 @@ async function readFooterStatus(cwd: string): Promise<string> {
   } finally {
     adapter.close();
   }
+}
+
+function createCommandStatusUi(ui: StatusUI | undefined): {
+  notify(message: string, level: "info" | "error" | "warn" | "success"): void;
+  setStatus?(key: string, value: string): void;
+} {
+  return {
+    notify: ui?.notify ?? (() => undefined),
+    setStatus: ui?.setStatus,
+  };
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {

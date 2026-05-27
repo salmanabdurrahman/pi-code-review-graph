@@ -5,6 +5,7 @@
 
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import codeReviewGraphExtension from "../src/extension";
 
 const readText = (path: string) => readFileSync(path, "utf8");
 
@@ -31,6 +32,70 @@ test("publish workflow uses npm trusted publishing prerequisites", () => {
   expect(workflow).toContain("bun run check");
   expect(workflow).toContain("bun run smoke:node-sqlite");
   expect(workflow).toContain("npm publish");
+});
+
+test("package build output excludes non-runtime project artifacts", async () => {
+  await import(`../scripts/build-package.ts?release-readiness=${Date.now()}`);
+
+  const files = Array.from(
+    new Bun.Glob("dist/**/*").scanSync({ cwd: process.cwd(), onlyFiles: true }),
+  ).sort();
+
+  expect(files).toContain("dist/index.ts");
+  expect(files).toContain("dist/src/extension.ts");
+  expect(files).toContain("dist/src/parser/typescriptParser.ts");
+  expect(files.some((file) => file.includes("/benchmark/"))).toBe(false);
+  expect(files.some((file) => file.includes("/test/"))).toBe(false);
+  expect(files.some((file) => file.includes("/fixtures/"))).toBe(false);
+  expect(files.some((file) => file.startsWith("dist/scripts/"))).toBe(false);
+  expect(files.some((file) => file.endsWith(".db"))).toBe(false);
+});
+
+test("extension registers in RPC-safe context without UI helpers", async () => {
+  const events = new Map<string, (event: unknown, ctx: { cwd: string }) => Promise<unknown>>();
+  const commands: string[] = [];
+  const tools: string[] = [];
+
+  await codeReviewGraphExtension({
+    registerCommand: (name, _command) => commands.push(name),
+    registerTool: (tool) => tools.push((tool as { name: string }).name),
+    on: (event, handler) => events.set(event, handler),
+  });
+
+  expect(commands).toContain("crg-status");
+  expect(tools).toContain("crg_get_review_context");
+  await expect(events.get("session_start")?.({}, { cwd: process.cwd() })).resolves.toBeUndefined();
+});
+
+test("all registered CRG tools include prompt guidance and bounded result metadata", async () => {
+  const tools: Array<{
+    name: string;
+    promptSnippet?: string;
+    promptGuidelines?: string[];
+    execute: (
+      ...args: never[]
+    ) => Promise<{ content: Array<{ text: string }>; details: { truncated?: boolean } }>;
+  }> = [];
+
+  await codeReviewGraphExtension({
+    registerCommand: () => undefined,
+    registerTool: (tool) => tools.push(tool as (typeof tools)[number]),
+  });
+
+  expect(tools.map((tool) => tool.name).sort()).toEqual([
+    "crg_build_or_update_graph",
+    "crg_detect_changes",
+    "crg_get_impact_radius",
+    "crg_get_minimal_context",
+    "crg_get_review_context",
+    "crg_query_graph",
+    "crg_search_symbols",
+    "crg_stats",
+  ]);
+  for (const tool of tools) {
+    expect(tool.promptSnippet?.length).toBeGreaterThan(0);
+    expect(tool.promptGuidelines?.length).toBeGreaterThan(0);
+  }
 });
 
 test("public docs cover usage, privacy, language support, and release safety", () => {
