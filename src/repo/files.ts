@@ -88,37 +88,29 @@ export async function collectRepoSourceFiles(
 
 /** Detect changed tracked/untracked files for incremental rebuilds. */
 export async function collectChangedRepoFiles(repoRoot: string): Promise<string[]> {
-  const result = spawnSync("git", ["status", "--porcelain", "--untracked-files=all"], {
+  const result = spawnSync("git", ["status", "--porcelain=v1", "-z", "--untracked-files=all"], {
     cwd: repoRoot,
-    encoding: "utf8",
+    encoding: "buffer",
     stdio: ["ignore", "pipe", "pipe"],
     timeout: 5_000,
   });
 
-  if (result.error || result.status !== 0) {
+  if (result.error || result.status !== 0 || !Buffer.isBuffer(result.stdout)) {
     return [];
   }
 
   const changed = new Set<string>();
-  for (const line of result.stdout.split(/\r?\n/u)) {
-    if (line.length < 4) {
-      continue;
+  const entries = result.stdout.toString("utf8").split("\0").filter(Boolean);
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = entries[index] ?? "";
+    if (entry.length < 4) continue;
+    const code = entry.slice(0, 2);
+    const path = normalizeRelativePath(entry.slice(3));
+    if (path) changed.add(path);
+    if ((code.startsWith("R") || code.endsWith("R")) && entries[index + 1]) {
+      changed.add(normalizeRelativePath(entries[index + 1] ?? ""));
+      index += 1;
     }
-
-    const entry = line.slice(3).trim();
-    if (!entry) {
-      continue;
-    }
-
-    if (entry.includes(" -> ")) {
-      const nextPath = entry.split(" -> ").at(-1);
-      if (nextPath) {
-        changed.add(normalizeRelativePath(nextPath));
-      }
-      continue;
-    }
-
-    changed.add(normalizeRelativePath(entry));
   }
 
   return [...changed].sort((left, right) => left.localeCompare(right));

@@ -6,7 +6,8 @@ import { getPackageDependencyStats, type PackageDependencyStats } from "../graph
 import { type RiskScore, scoreRisks } from "../graph/risk";
 import type { GraphStore } from "../graph/store";
 import type { CrgConfig } from "../repo/config";
-import { type DiffFileChange, getGitDiffChanges } from "../repo/diff";
+import { type DiffFileChange, resolveReviewScope } from "../repo/diff";
+import { collectRepoSourceFiles } from "../repo/files";
 import {
   estimateTokenSavings,
   formatTokenSavings,
@@ -32,11 +33,14 @@ export async function buildReviewContext(args: {
   config: CrgConfig;
   focusPaths?: string[];
 }): Promise<ReviewContext> {
-  const diff = await getGitDiffChanges(args.repoRoot, { paths: args.focusPaths });
-  const focusedDiff =
-    args.focusPaths?.length && diff.length === 0
-      ? args.focusPaths.map((path) => ({ path, status: "modified" as const, ranges: [] }))
-      : diff;
+  const scope = await resolveReviewScope(args.repoRoot, { paths: args.focusPaths });
+  const eligiblePaths = new Set(
+    (await collectRepoSourceFiles(args.repoRoot, args.config)).map((file) => file.relativePath),
+  );
+  const focusedDiff = scope.changes.filter(
+    (change) =>
+      eligiblePaths.has(change.path) || (change.oldPath && eligiblePaths.has(change.oldPath)),
+  );
   const changedNodes = mapChangedRangesToNodes(args.store, focusedDiff);
   const impact = getImpactRadius(args.store, changedNodes, {
     maxDepth: args.config.maxImpactDepth,
@@ -49,7 +53,13 @@ export async function buildReviewContext(args: {
     focusedDiff.map((change) => change.path),
   );
 
-  const warnings: string[] = [];
+  const warnings: string[] = [...scope.warnings];
+  if (scope.changes.length > 0 && focusedDiff.length === 0)
+    warnings.push("Review scope has no eligible source files after config filtering.");
+  if (focusedDiff.some((change) => change.status === "deleted"))
+    warnings.push("Deleted files are included as review warnings and graph cleanup signals.");
+  if (focusedDiff.some((change) => change.status === "renamed"))
+    warnings.push("Renamed files keep old and new paths for deterministic graph cleanup.");
   if (focusedDiff.length === 0) warnings.push("No git diff or focus path changes found.");
   if (changedNodes.length === 0)
     warnings.push("No changed graph nodes found. Graph may be stale; run /crg-build.");
@@ -61,6 +71,7 @@ export async function buildReviewContext(args: {
     risks,
     packages,
     warnings,
+    scopeSource: scope.source,
     savingsLine: "",
   });
   const savings = estimateTokenSavings(baselineChars, raw.length);
@@ -70,6 +81,7 @@ export async function buildReviewContext(args: {
     risks,
     packages,
     warnings,
+    scopeSource: scope.source,
     savingsLine: formatTokenSavings(savings),
   });
   const truncatedText =
@@ -114,13 +126,15 @@ function renderReviewContext(args: {
   risks: RiskScore[];
   packages: PackageDependencyStats[];
   warnings: string[];
+  scopeSource: string;
   savingsLine: string;
 }): string {
   return [
     "# pi-code-review-graph context",
     args.savingsLine ? `- ${args.savingsLine}` : undefined,
+    `- reviewScope: ${args.scopeSource}`,
     args.warnings.length ? `- warnings: ${args.warnings.join("; ")}` : undefined,
-    `- changedFiles: ${args.diff.map((change) => change.path).join(", ") || "none"}`,
+    `- changedFiles: ${args.diff.map(formatChangedFile).join(", ") || "none"}`,
     `- changedNodes: ${args.impact.changedNodes.map((node) => node.qualifiedName).join(", ") || "none"}`,
     `- impactedFiles: ${args.impact.impactedFiles.join(", ") || "none"}`,
     `- testFiles: ${args.impact.testFiles.join(", ") || "none"}`,
@@ -146,6 +160,12 @@ function renderReviewContext(args: {
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+function formatChangedFile(change: DiffFileChange): string {
+  return change.oldPath && change.oldPath !== change.path
+    ? `${change.status}:${change.oldPath}->${change.path}`
+    : `${change.status}:${change.path}`;
 }
 
 function getAffectedPackageStats(
