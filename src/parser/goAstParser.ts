@@ -198,6 +198,11 @@ function edge(
 }
 
 async function resolveGoExecutable(): Promise<string> {
+  if (process.env.CRG_DISABLE_GO_AST === "1") {
+    throw new Error(
+      "Go AST parser disabled by CRG_DISABLE_GO_AST. Keep Go feature flag disabled or install Go.",
+    );
+  }
   if (await canRunGo("go")) return "go";
   throw new Error(
     "Go AST parser requires `go` on PATH. Keep Go feature flag disabled or install Go.",

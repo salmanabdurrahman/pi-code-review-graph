@@ -197,6 +197,11 @@ function edge(
 }
 
 async function resolvePythonExecutable(): Promise<string> {
+  if (process.env.CRG_DISABLE_PYTHON_AST === "1") {
+    throw new Error(
+      "Python AST parser disabled by CRG_DISABLE_PYTHON_AST. Keep Python feature flag disabled or install Python 3.",
+    );
+  }
   for (const executable of ["python3", "python"]) {
     if (await canRunPython(executable)) return executable;
   }

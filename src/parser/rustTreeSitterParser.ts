@@ -44,6 +44,11 @@ let parserInitPromise: Promise<void> | null = null;
 export async function createRustTreeSitterParserContext(
   repoRoot: string,
 ): Promise<RustTreeSitterParserContext> {
+  if (process.env.CRG_DISABLE_RUST_TREE_SITTER === "1") {
+    throw new Error(
+      "Rust Tree-sitter parser disabled by CRG_DISABLE_RUST_TREE_SITTER. Keep Rust feature flag disabled or package the Rust WASM grammar.",
+    );
+  }
   if (!parserInitPromise) {
     parserInitPromise = Parser.init();
   }

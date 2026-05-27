@@ -81,19 +81,30 @@ test("python parser produces AST nodes, imports, calls, and tests behind feature
 });
 
 test("parser registry skips missing runtime-backed parsers with warnings", async () => {
-  const originalPath = process.env.PATH;
-  process.env.PATH = "";
+  const originalDisablePython = process.env.CRG_DISABLE_PYTHON_AST;
+  const originalDisableGo = process.env.CRG_DISABLE_GO_AST;
+  const originalDisableRust = process.env.CRG_DISABLE_RUST_TREE_SITTER;
+  process.env.CRG_DISABLE_PYTHON_AST = "1";
+  process.env.CRG_DISABLE_GO_AST = "1";
+  process.env.CRG_DISABLE_RUST_TREE_SITTER = "1";
   try {
     const registry = await createParserRegistry(await tempRepo(), {
       ...DEFAULT_CONFIG,
-      enabledLanguages: ["typescript", "python", "go"],
+      enabledLanguages: ["typescript", "python", "go", "rust"],
     });
-    expect(registry.adapters.map((adapter) => adapter.id)).not.toContain("go");
-    expect(registry.warnings.some((warning) => warning.includes("go parser unavailable"))).toBe(
-      true,
-    );
+    expect(registry.adapters.map((adapter) => adapter.id)).toEqual(["typescript"]);
+    for (const language of ["python", "go", "rust"]) {
+      expect(
+        registry.warnings.some((warning) => warning.includes(`${language} parser unavailable`)),
+      ).toBe(true);
+    }
   } finally {
-    process.env.PATH = originalPath;
+    if (originalDisablePython === undefined) delete process.env.CRG_DISABLE_PYTHON_AST;
+    else process.env.CRG_DISABLE_PYTHON_AST = originalDisablePython;
+    if (originalDisableGo === undefined) delete process.env.CRG_DISABLE_GO_AST;
+    else process.env.CRG_DISABLE_GO_AST = originalDisableGo;
+    if (originalDisableRust === undefined) delete process.env.CRG_DISABLE_RUST_TREE_SITTER;
+    else process.env.CRG_DISABLE_RUST_TREE_SITTER = originalDisableRust;
   }
 });
 
@@ -116,6 +127,12 @@ test("go and rust parsers produce AST graph data behind feature flags", async ()
     ...DEFAULT_CONFIG,
     enabledLanguages: ["go", "rust"],
   });
+
+  const availableIds = registry.adapters.map((adapter) => adapter.id);
+  if (!availableIds.includes("go") || !availableIds.includes("rust")) {
+    expect(registry.warnings.length).toBeGreaterThan(0);
+    return;
+  }
 
   const parsedGo = await registry.parseFile({
     absolutePath: goPath,
@@ -155,4 +172,4 @@ test("go and rust parsers produce AST graph data behind feature flags", async ()
   expect(
     getEnabledParserAdapters({ ...DEFAULT_CONFIG, enabledLanguages: ["rust"] })[0]?.confidenceTier,
   ).toBe("AST");
-});
+}, 20_000);

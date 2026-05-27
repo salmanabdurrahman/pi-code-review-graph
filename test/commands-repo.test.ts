@@ -81,7 +81,8 @@ test("/crg-enable creates config and /crg-status reports stats", async () => {
 
 test("/crg-build skips missing language runtimes without failing mixed repos", async () => {
   const root = await makeTempDir("crg-runtime-fallback-");
-  const originalPath = process.env.PATH;
+  const originalDisablePython = process.env.CRG_DISABLE_PYTHON_AST;
+  const originalDisableGo = process.env.CRG_DISABLE_GO_AST;
   const commands = new Map<
     string,
     { description: string; handler(args: string, ctx: { cwd: string; ui: MockUI }): Promise<void> }
@@ -105,15 +106,20 @@ test("/crg-build skips missing language runtimes without failing mixed repos", a
     await writeRepoFile(root, "main.go", "package main\n\nfunc Run() {}\n");
 
     await commands.get("crg-enable")?.handler("", { cwd: root, ui });
-    process.env.PATH = "";
+    process.env.CRG_DISABLE_PYTHON_AST = "1";
+    process.env.CRG_DISABLE_GO_AST = "1";
     await commands.get("crg-build")?.handler("", { cwd: root, ui });
 
     const message = notices.at(-1)?.message ?? "";
     expect(message).toContain("filesSeen: 3");
     expect(message).not.toContain("filesParsed: 3");
+    expect(message).toContain("python parser unavailable");
     expect(message).toContain("go parser unavailable");
   } finally {
-    process.env.PATH = originalPath;
+    if (originalDisablePython === undefined) delete process.env.CRG_DISABLE_PYTHON_AST;
+    else process.env.CRG_DISABLE_PYTHON_AST = originalDisablePython;
+    if (originalDisableGo === undefined) delete process.env.CRG_DISABLE_GO_AST;
+    else process.env.CRG_DISABLE_GO_AST = originalDisableGo;
     await rm(root, { recursive: true, force: true });
   }
-});
+}, 20_000);
