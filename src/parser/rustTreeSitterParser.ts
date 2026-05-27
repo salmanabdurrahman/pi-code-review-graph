@@ -14,6 +14,8 @@ import type { GraphEdgeRecord, GraphNodeRecord } from "../graph/store";
 import type { RepoSourceFile } from "../repo/files";
 import type { ParsedSourceFile } from "./adapter";
 
+const MAX_TREE_SITTER_DEPTH = 256;
+
 /** Context for Rust Tree-sitter parsing. */
 export interface RustTreeSitterParserContext {
   repoRoot: string;
@@ -202,7 +204,11 @@ function collectRustFacts(
   declarations: RustDeclaration[],
   calls: RustCall[],
   stack: RustDeclaration[],
+  depth = 0,
 ): void {
+  if (depth > MAX_TREE_SITTER_DEPTH) {
+    return;
+  }
   const declaration = declarationFromNode(node, stack.at(-1) ?? null);
   const nextStack = declaration ? [...stack, declaration] : stack;
   if (declaration) {
@@ -218,7 +224,7 @@ function collectRustFacts(
 
   for (let index = 0; index < node.childCount; index += 1) {
     const child = node.child(index);
-    if (child) collectRustFacts(child, declarations, calls, nextStack);
+    if (child) collectRustFacts(child, declarations, calls, nextStack, depth + 1);
   }
 }
 
@@ -262,11 +268,14 @@ function collectRustImports(root: SyntaxNode): Array<{ target: string; line: num
   return imports;
 }
 
-function visit(node: SyntaxNode, callback: (node: SyntaxNode) => void): void {
+function visit(node: SyntaxNode, callback: (node: SyntaxNode) => void, depth = 0): void {
+  if (depth > MAX_TREE_SITTER_DEPTH) {
+    return;
+  }
   callback(node);
   for (let index = 0; index < node.childCount; index += 1) {
     const child = node.child(index);
-    if (child) visit(child, callback);
+    if (child) visit(child, callback, depth + 1);
   }
 }
 

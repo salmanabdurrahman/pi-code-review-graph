@@ -11,7 +11,11 @@ import ts from "typescript";
 import type { GraphEdgeRecord, GraphNodeRecord } from "../graph/store";
 import type { RepoSourceFile } from "../repo/files";
 import { extractCallsAndReferences } from "./calls";
-import { extractImportsAndExports, loadTsResolverContext } from "./imports";
+import {
+  extractImportsAndExports,
+  loadTsResolverContext,
+  qualifiedNameForImportedBinding,
+} from "./imports";
 import { extractTests, isTestFilePath } from "./tests";
 
 /** Parsed graph payload for one repo source file. */
@@ -28,6 +32,8 @@ export interface TypeScriptParserContext {
   repoRoot: string;
   resolver: Awaited<ReturnType<typeof loadTsResolverContext>>;
 }
+
+const MAX_TS_AST_DEPTH = 256;
 
 /** Create reusable parser context from repo-level TS config. */
 export async function createTypeScriptParserContext(
@@ -138,7 +144,22 @@ export async function parseTypeScriptFile(
     }
   }
 
-  function visit(node: ts.Node, parentSymbol?: GraphNodeRecord): void {
+  function visit(node: ts.Node, parentSymbol?: GraphNodeRecord, depth = 0): void {
+    if (depth > MAX_TS_AST_DEPTH) {
+      baseEdges.push({
+        kind: "REFERENCES",
+        sourceQualified: parentSymbol?.qualifiedName ?? fileQualifiedName,
+        targetQualified: "parser-warning::max-depth",
+        filePath: source.relativePath,
+        line: sourceFile.getLineAndCharacterOfPosition(node.getStart()).line + 1,
+        confidence: 0.1,
+        confidenceTier: "AMBIGUOUS",
+        extraJson: JSON.stringify({ maxDepth: MAX_TS_AST_DEPTH }),
+        updatedAt: now,
+      });
+      return;
+    }
+
     if (ts.isFunctionDeclaration(node) && node.name) {
       const symbolNode = buildSymbolNode({
         kind: "Function",
@@ -158,7 +179,7 @@ export async function parseTypeScriptFile(
       if (hasExportModifier(node)) {
         exportedNames.add(symbolNode.name);
       }
-      ts.forEachChild(node, (child) => visit(child, symbolNode));
+      ts.forEachChild(node, (child) => visit(child, symbolNode, depth + 1));
       return;
     }
 
@@ -190,7 +211,7 @@ export async function parseTypeScriptFile(
           if (isExported) {
             exportedNames.add(symbolNode.name);
           }
-          ts.forEachChild(initializer, (child) => visit(child, symbolNode));
+          ts.forEachChild(initializer, (child) => visit(child, symbolNode, depth + 1));
         }
       }
       return;
@@ -215,7 +236,8 @@ export async function parseTypeScriptFile(
       if (hasExportModifier(node)) {
         exportedNames.add(symbolNode.name);
       }
-      ts.forEachChild(node, (child) => visit(child, symbolNode));
+      addHeritageEdges(node, symbolNode);
+      ts.forEachChild(node, (child) => visit(child, symbolNode, depth + 1));
       return;
     }
 
@@ -237,7 +259,7 @@ export async function parseTypeScriptFile(
           isTest: fileIsTest,
         });
         registerSymbol(symbolNode, node);
-        ts.forEachChild(node, (child) => visit(child, symbolNode));
+        ts.forEachChild(node, (child) => visit(child, symbolNode, depth + 1));
         return;
       }
     }
@@ -261,11 +283,49 @@ export async function parseTypeScriptFile(
       if (hasExportModifier(node)) {
         exportedNames.add(symbolNode.name);
       }
-      ts.forEachChild(node, (child) => visit(child, symbolNode));
+      if (ts.isInterfaceDeclaration(node)) {
+        addHeritageEdges(node, symbolNode);
+      }
+      ts.forEachChild(node, (child) => visit(child, symbolNode, depth + 1));
       return;
     }
 
-    ts.forEachChild(node, (child) => visit(child, parentSymbol));
+    ts.forEachChild(node, (child) => visit(child, parentSymbol, depth + 1));
+  }
+
+  function addHeritageEdges(
+    node: ts.ClassDeclaration | ts.InterfaceDeclaration,
+    symbolNode: GraphNodeRecord,
+  ): void {
+    for (const clause of node.heritageClauses ?? []) {
+      const kind =
+        clause.token === ts.SyntaxKind.ExtendsKeyword
+          ? "INHERITS"
+          : clause.token === ts.SyntaxKind.ImplementsKeyword
+            ? "IMPLEMENTS"
+            : undefined;
+      if (!kind) {
+        continue;
+      }
+      for (const heritageType of clause.types) {
+        const targetText = heritageType.expression.getText(sourceFile);
+        const importedBinding = importResult.importedBindings.get(targetText);
+        baseEdges.push({
+          kind,
+          sourceQualified: symbolNode.qualifiedName,
+          targetQualified: importedBinding
+            ? qualifiedNameForImportedBinding(importedBinding, targetText)
+            : (localSymbols.get(targetText)?.qualifiedName ?? `unresolved::${targetText}`),
+          filePath: source.relativePath,
+          line: sourceFile.getLineAndCharacterOfPosition(heritageType.getStart()).line + 1,
+          confidence: importedBinding || localSymbols.has(targetText) ? 0.9 : 0.4,
+          confidenceTier:
+            importedBinding || localSymbols.has(targetText) ? "INFERRED" : "AMBIGUOUS",
+          extraJson: JSON.stringify({ heritage: targetText }),
+          updatedAt: now,
+        });
+      }
+    }
   }
 
   visit(sourceFile);
@@ -443,7 +503,11 @@ function scriptKindFromPath(path: string): ts.ScriptKind {
 }
 
 function detectLanguage(path: string): string {
-  return path.endsWith("x") ? "tsx" : "ts";
+  const extension = path.split(".").at(-1)?.toLowerCase();
+  if (["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"].includes(extension ?? "")) {
+    return extension ?? "ts";
+  }
+  return "ts";
 }
 
 function hasExportModifier(node: ts.Node): boolean {

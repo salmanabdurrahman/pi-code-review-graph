@@ -1,7 +1,13 @@
 /** Test detection helpers for TS/JS parser. */
 
 import ts from "typescript";
-import type { ImportedBinding, ParserEdgeDraft } from "./imports";
+import {
+  type ImportedBinding,
+  type ParserEdgeDraft,
+  qualifiedNameForImportedBinding,
+} from "./imports";
+
+const MAX_TEST_AST_DEPTH = 256;
 
 const TEST_FILE_PATTERN = /(?:^|\/)(?:__tests__\/.*|.*\.(?:test|spec)\.[cm]?[jt]sx?)$/u;
 const TEST_CALL_NAMES = new Set(["test", "it", "describe"]);
@@ -40,11 +46,15 @@ export function extractTests(args: {
   const testedByEdges: ParserEdgeDraft[] = [];
   const isTestFile = isTestFilePath(args.filePath);
 
-  function visit(node: ts.Node): void {
+  function visit(node: ts.Node, depth = 0): void {
+    if (depth > MAX_TEST_AST_DEPTH) {
+      return;
+    }
+
     if (ts.isCallExpression(node)) {
       const calleeName = getCallIdentifierName(node.expression);
       if (!calleeName || !TEST_CALL_NAMES.has(calleeName)) {
-        ts.forEachChild(node, visit);
+        ts.forEachChild(node, (child) => visit(child, depth + 1));
         return;
       }
 
@@ -86,7 +96,7 @@ export function extractTests(args: {
         if (importedBinding?.targetFilePath && !importedBinding.isTypeOnly) {
           testedByEdges.push({
             kind: "TESTED_BY",
-            sourceQualified: `${importedBinding.targetFilePath}::${importedBinding.importedName}`,
+            sourceQualified: qualifiedNameForImportedBinding(importedBinding, calledName),
             targetQualified: qualifiedName,
             filePath: args.filePath,
             line: lineStart,
@@ -100,7 +110,7 @@ export function extractTests(args: {
       }
     }
 
-    ts.forEachChild(node, visit);
+    ts.forEachChild(node, (child) => visit(child, depth + 1));
   }
 
   visit(args.sourceFile);
@@ -130,14 +140,18 @@ function getTestTitle(argument: ts.Expression | undefined): string | undefined {
 function collectCalledNames(node: ts.Node): string[] {
   const calledNames = new Set<string>();
 
-  function visit(current: ts.Node): void {
+  function visit(current: ts.Node, depth = 0): void {
+    if (depth > MAX_TEST_AST_DEPTH) {
+      return;
+    }
+
     if (ts.isCallExpression(current)) {
       const name = getCallIdentifierName(current.expression);
       if (name) {
         calledNames.add(name);
       }
     }
-    ts.forEachChild(current, visit);
+    ts.forEachChild(current, (child) => visit(child, depth + 1));
   }
 
   ts.forEachChild(node, visit);

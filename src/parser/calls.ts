@@ -1,7 +1,13 @@
 /** Call/reference extraction for TypeScript parser. */
 
 import ts from "typescript";
-import type { ImportedBinding, ParserEdgeDraft } from "./imports";
+import {
+  type ImportedBinding,
+  type ParserEdgeDraft,
+  qualifiedNameForImportedBinding,
+} from "./imports";
+
+const MAX_CALL_AST_DEPTH = 256;
 
 /** Resolvable local symbol metadata. */
 export interface LocalSymbolTarget {
@@ -30,7 +36,10 @@ export function extractCallsAndReferences(args: {
   const referenceEdges: ParserEdgeDraft[] = [];
   const calledNamesByContainer = new Map<string, string[]>();
 
-  function visit(node: ts.Node): void {
+  function visit(node: ts.Node, depth = 0): void {
+    if (depth > MAX_CALL_AST_DEPTH) {
+      return;
+    }
     if (ts.isCallExpression(node)) {
       const line = args.sourceFile.getLineAndCharacterOfPosition(node.getStart()).line + 1;
       const containerQualifiedName =
@@ -76,7 +85,7 @@ export function extractCallsAndReferences(args: {
       }
     }
 
-    ts.forEachChild(node, visit);
+    ts.forEachChild(node, (child) => visit(child, depth + 1));
   }
 
   visit(args.sourceFile);
@@ -122,7 +131,7 @@ function resolveExpressionTarget(
     const importedBinding = importedBindings.get(expression.text);
     if (importedBinding?.targetFilePath) {
       return {
-        targetQualified: `${importedBinding.targetFilePath}::${importedBinding.importedName}`,
+        targetQualified: qualifiedNameForImportedBinding(importedBinding, expression.text),
         displayName: expression.text,
         confidence: importedBinding.isTypeOnly ? 0.3 : 0.85,
         confidenceTier: importedBinding.isTypeOnly ? "AMBIGUOUS" : "INFERRED",

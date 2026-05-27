@@ -27,6 +27,8 @@ export interface ImportedBinding {
   importedName: string;
   targetFilePath?: string;
   isTypeOnly: boolean;
+  /** Best-effort candidates used when re-exports/default exports hide exact names. */
+  targetQualifiedCandidates?: string[];
 }
 
 /** Import/export analysis result for one source file. */
@@ -138,6 +140,9 @@ export async function extractImportsAndExports(args: {
           importedName: "default",
           targetFilePath: resolved?.relativePath,
           isTypeOnly: clause.isTypeOnly,
+          targetQualifiedCandidates: resolved
+            ? [`${resolved.relativePath}::default`, `${resolved.relativePath}::${clause.name.text}`]
+            : undefined,
         });
       }
 
@@ -152,6 +157,7 @@ export async function extractImportsAndExports(args: {
           importedName: "*",
           targetFilePath: resolved?.relativePath,
           isTypeOnly: clause.isTypeOnly,
+          targetQualifiedCandidates: resolved ? [resolved.relativePath] : undefined,
         });
         continue;
       }
@@ -162,6 +168,9 @@ export async function extractImportsAndExports(args: {
           importedName: element.propertyName?.text ?? element.name.text,
           targetFilePath: resolved?.relativePath,
           isTypeOnly: clause.isTypeOnly || element.isTypeOnly,
+          targetQualifiedCandidates: resolved
+            ? [`${resolved.relativePath}::${element.propertyName?.text ?? element.name.text}`]
+            : undefined,
         });
       }
       continue;
@@ -174,6 +183,19 @@ export async function extractImportsAndExports(args: {
       const resolved = specifier
         ? resolveImportSpecifier(specifier, importerAbsolutePath, args.repoRoot, args.resolver)
         : undefined;
+      if (statement.exportClause && ts.isNamedExports(statement.exportClause) && resolved) {
+        for (const element of statement.exportClause.elements) {
+          importedBindings.set(element.name.text, {
+            localName: element.name.text,
+            importedName: element.propertyName?.text ?? element.name.text,
+            targetFilePath: resolved.relativePath,
+            isTypeOnly: statement.isTypeOnly,
+            targetQualifiedCandidates: [
+              `${resolved.relativePath}::${element.propertyName?.text ?? element.name.text}`,
+            ],
+          });
+        }
+      }
       exportEdges.push({
         kind: "EXPORTS",
         sourceQualified: args.fileQualifiedName,
@@ -190,7 +212,10 @@ export async function extractImportsAndExports(args: {
     }
   }
 
-  function visitDynamicImports(node: ts.Node): void {
+  function visitDynamicImports(node: ts.Node, depth = 0): void {
+    if (depth > 256) {
+      return;
+    }
     if (
       ts.isCallExpression(node) &&
       node.expression.kind === ts.SyntaxKind.ImportKeyword &&
@@ -220,11 +245,25 @@ export async function extractImportsAndExports(args: {
       });
     }
 
-    ts.forEachChild(node, visitDynamicImports);
+    ts.forEachChild(node, (child) => visitDynamicImports(child, depth + 1));
   }
 
   visitDynamicImports(args.sourceFile);
   return { importEdges, exportEdges, importedBindings, packageBoundary };
+}
+
+/** Build graph qualified name for imported binding using shared TS parser format. */
+export function qualifiedNameForImportedBinding(
+  binding: ImportedBinding,
+  fallbackName: string,
+): string {
+  if (binding.targetQualifiedCandidates?.[0]) {
+    return binding.targetQualifiedCandidates[0];
+  }
+  if (binding.targetFilePath) {
+    return `${binding.targetFilePath}::${binding.importedName === "*" ? fallbackName : binding.importedName}`;
+  }
+  return `unresolved::${fallbackName}`;
 }
 
 /** Resolve import using TypeScript module resolver first, fallback relative lookup. */

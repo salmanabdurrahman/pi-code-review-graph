@@ -139,6 +139,96 @@ test("TypeScript parser extracts declarations, imports, calls, exports, tests, a
   }
 });
 
+test("TypeScript parser labels JS variants and extracts inheritance plus cross-file targets", async () => {
+  const root = await makeTempDir("crg-parser-hardening-");
+
+  try {
+    await writeRepoFile(
+      root,
+      "src/base.ts",
+      "export class Base {}\nexport interface Contract {}\n",
+    );
+    await writeRepoFile(root, "src/index.ts", 'export { Base, Contract } from "./base";\n');
+    await writeRepoFile(
+      root,
+      "src/impl.jsx",
+      [
+        'import { Base, Contract } from "./index";',
+        "export class Impl extends Base implements Contract {",
+        "  run() { return new Base(); }",
+        "}",
+      ].join("\n"),
+    );
+    await writeRepoFile(
+      root,
+      "src/impl.test.mjs",
+      ['import { Impl } from "./impl.jsx";', 'test("impl", () => {', "  Impl();", "});"].join("\n"),
+    );
+
+    const parserContext = await createTypeScriptParserContext(root);
+    const files = await collectRepoSourceFiles(root, DEFAULT_CONFIG);
+    const parsedFiles = await Promise.all(
+      files.map((file) => parseTypeScriptFile(file, parserContext)),
+    );
+    const nodes = parsedFiles.flatMap((file) => file.nodes);
+    const edges = parsedFiles.flatMap((file) => file.edges);
+
+    expect(
+      nodes.find((node) => node.filePath === "src/impl.jsx" && node.kind === "File")?.language,
+    ).toBe("jsx");
+    expect(
+      nodes.find((node) => node.filePath === "src/impl.test.mjs" && node.kind === "File")?.language,
+    ).toBe("mjs");
+    expect(
+      edges.some(
+        (edge) =>
+          edge.kind === "INHERITS" &&
+          edge.sourceQualified === "src/impl.jsx::Impl" &&
+          edge.targetQualified === "src/index.ts::Base",
+      ),
+    ).toBe(true);
+    expect(
+      edges.some(
+        (edge) =>
+          edge.kind === "IMPLEMENTS" &&
+          edge.sourceQualified === "src/impl.jsx::Impl" &&
+          edge.targetQualified === "src/index.ts::Contract",
+      ),
+    ).toBe(true);
+    expect(
+      edges.some(
+        (edge) =>
+          edge.kind === "TESTED_BY" &&
+          edge.sourceQualified === "src/impl.jsx::Impl" &&
+          edge.targetQualified.startsWith("src/impl.test.mjs::test:"),
+      ),
+    ).toBe(true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("TypeScript parser bounds pathological nesting", async () => {
+  const root = await makeTempDir("crg-parser-depth-");
+
+  try {
+    await writeRepoFile(root, "src/deep.ts", `${"(".repeat(320)}value${")".repeat(320)};\n`);
+    const parserContext = await createTypeScriptParserContext(root);
+    const [file] = await collectRepoSourceFiles(root, DEFAULT_CONFIG);
+    if (!file) {
+      throw new Error("Expected deep fixture source file.");
+    }
+    const parsed = await parseTypeScriptFile(file, parserContext);
+
+    expect(parsed.nodes.some((node) => node.qualifiedName === "src/deep.ts")).toBe(true);
+    expect(parsed.edges.some((edge) => edge.targetQualified === "parser-warning::max-depth")).toBe(
+      true,
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("build and update commands index repo and refresh dependents", async () => {
   const root = await makeTempDir("crg-build-");
   const commands = new Map<
